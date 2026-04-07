@@ -307,7 +307,7 @@ const SessionManagement = ({ clientId }) => {
                 <label className="form-label">Upload File</label>
                 <input
                   type="file"
-                  className="form-control"
+                  className="form-control session-file-input"
                   onChange={handleFileChange}
                   accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.txt"
                 />
@@ -318,7 +318,7 @@ const SessionManagement = ({ clientId }) => {
                 <div className="d-flex gap-2">
                   <button 
                     type="submit" 
-                    className="btn btn-success"
+                    className="btn session-save-btn"
                     disabled={saving}
                   >
                     {saving ? 'Saving...' : 'Save'}
@@ -426,6 +426,61 @@ const SessionManagement = ({ clientId }) => {
           )}
         </div>
       </div>
+      
+      <style jsx>{`
+        /* Custom file input styling */
+        .session-file-input::file-selector-button {
+          background: linear-gradient(135deg, #20B2AA 0%, #17A2B8 100%);
+          color: white;
+          border: none;
+          padding: 0.5rem 1rem;
+          border-radius: 0.375rem;
+          cursor: pointer;
+          font-weight: 600;
+          margin-right: 0.75rem;
+          transition: all 0.3s ease;
+        }
+        
+        .session-file-input::file-selector-button:hover {
+          background: linear-gradient(135deg, #17A2B8 0%, #138496 100%);
+          transform: translateY(-1px);
+          box-shadow: 0 4px 12px rgba(32, 178, 170, 0.3);
+        }
+        
+        .session-file-input {
+          border-color: rgba(255, 184, 148, 0.3);
+        }
+        
+        .session-file-input:focus {
+          border-color: #20B2AA;
+          box-shadow: 0 0 0 0.2rem rgba(32, 178, 170, 0.25);
+        }
+        
+        /* Custom save button styling */
+        .session-save-btn {
+          background: linear-gradient(135deg, #FF8C69 0%, #FF7F50 100%);
+          color: white;
+          border: none;
+          font-weight: 600;
+          transition: all 0.3s ease;
+        }
+        
+        .session-save-btn:hover:not(:disabled) {
+          background: linear-gradient(135deg, #FF7F50 0%, #FF6347 100%);
+          transform: translateY(-1px);
+          box-shadow: 0 4px 12px rgba(255, 140, 105, 0.4);
+          color: white;
+        }
+        
+        .session-save-btn:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+        }
+        
+        .session-save-btn:active:not(:disabled) {
+          transform: translateY(0);
+        }
+      `}</style>
     </div>
   );
 };

@@ -1,14 +1,13 @@
 // pages/AppointmentManagement.jsx - Restricted to Admin and Psychometricians only
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabaseClient';
-import { FaCalendarAlt, FaCheck, FaTimes, FaEye, FaClock, FaUsers, FaFilter, FaSync, FaExclamationTriangle } from 'react-icons/fa';
+import { FaCalendarAlt, FaUsers, FaFilter, FaSync, FaExclamationTriangle, FaListOl } from 'react-icons/fa';
 import { logAuditEvent, AUDIT_ACTIONS, RESOURCE_TYPES } from '../utils/auditLogger';
 
 const AppointmentManagement = ({ user, userRole }) => {
   const [loading, setLoading] = useState(true);
   const [appointments, setAppointments] = useState([]);
   const [filteredAppointments, setFilteredAppointments] = useState([]);
-  const [statusFilter, setStatusFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('');
   const [selectedAppointment, setSelectedAppointment] = useState(null);
@@ -17,6 +16,8 @@ const AppointmentManagement = ({ user, userRole }) => {
   const [success, setSuccess] = useState('');
   const [dailyStats, setDailyStats] = useState({});
   const [processing, setProcessing] = useState(null);
+  const [rescheduleDate, setRescheduleDate] = useState('');
+  const [disabledDates, setDisabledDates] = useState([]);
 
   const appointmentTypes = [
     { value: 'psychological_test', label: 'Psychological Test', maxSlots: 50 },
@@ -43,9 +44,15 @@ const AppointmentManagement = ({ user, userRole }) => {
 
   useEffect(() => {
     if (hasAccess) {
+      fetchDisabledDates();
+    }
+  }, [hasAccess]);
+
+  useEffect(() => {
+    if (hasAccess) {
       applyFilters();
     }
-  }, [appointments, statusFilter, typeFilter, dateFilter, hasAccess]);
+  }, [appointments, typeFilter, dateFilter, hasAccess]);
 
   // If user doesn't have access, show restricted access message
   if (!hasAccess) {
@@ -290,10 +297,6 @@ const AppointmentManagement = ({ user, userRole }) => {
   const applyFilters = () => {
     let filtered = appointments;
 
-    if (statusFilter !== 'all') {
-      filtered = filtered.filter(apt => apt.status === statusFilter);
-    }
-
     if (typeFilter !== 'all') {
       filtered = filtered.filter(apt => apt.appointment_type === typeFilter);
     }
@@ -305,88 +308,162 @@ const AppointmentManagement = ({ user, userRole }) => {
     setFilteredAppointments(filtered);
   };
 
-  const handleStatusChange = async (appointmentId, newStatus, notes = '') => {
+  const fetchDisabledDates = async () => {
     try {
-      setProcessing(appointmentId);
+      const { data, error: fetchError } = await supabase
+        .from('disabled_dates')
+        .select('date, name')
+        .gte('date', new Date().toISOString().split('T')[0]);
+
+      if (fetchError) {
+        if (fetchError.code === 'PGRST116' || fetchError.message?.includes('does not exist')) {
+          return;
+        }
+        console.error('Error fetching disabled dates:', fetchError);
+        return;
+      }
+
+      setDisabledDates(data || []);
+    } catch (err) {
+      console.error('Error fetching disabled dates:', err);
+    }
+  };
+
+  const isSunday = (dateString) => {
+    const date = new Date(dateString);
+    return date.getDay() === 0;
+  };
+
+  const isDisabledDate = (dateString) => {
+    return disabledDates.some(d => d.date === dateString);
+  };
+
+  const getDisabledDateName = (dateString) => {
+    const disabledDate = disabledDates.find(d => d.date === dateString);
+    return disabledDate ? (disabledDate.name || 'Holiday') : null;
+  };
+
+  const getMinDate = () => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    return tomorrow.toISOString().split('T')[0];
+  };
+
+  const getMaxDate = () => {
+    const maxDate = new Date();
+    maxDate.setDate(maxDate.getDate() + 30);
+    return maxDate.toISOString().split('T')[0];
+  };
+
+  const handleRescheduleDateChange = (e) => {
+    const selectedDateValue = e.target.value;
+
+    if (!selectedDateValue) {
+      setRescheduleDate('');
+      return;
+    }
+
+    if (isSunday(selectedDateValue)) {
+      setError('Appointments cannot be scheduled on Sundays. Please select a different date.');
+      setRescheduleDate('');
+      return;
+    }
+
+    if (isDisabledDate(selectedDateValue)) {
+      const dateName = getDisabledDateName(selectedDateValue);
+      setError(`Appointments cannot be scheduled on ${dateName || 'this date'} (${selectedDateValue}). Please select a different date.`);
+      setRescheduleDate('');
+      return;
+    }
+
+    setError(null);
+    setRescheduleDate(selectedDateValue);
+  };
+
+  const handleRescheduleAndApprove = async () => {
+    if (!selectedAppointment) return;
+    if (!rescheduleDate) {
+      setError('Please select a new appointment date before rescheduling.');
+      return;
+    }
+
+    try {
+      setProcessing(selectedAppointment.id);
       setError(null);
 
-      const updateData = {
-        status: newStatus,
-        updated_at: new Date().toISOString()
-      };
+      const serviceType = selectedAppointment.appointment_type;
+      const appointmentTypeInfo = appointmentTypes.find(t => t.value === serviceType);
+      const maxSlots = appointmentTypeInfo?.maxSlots || 15;
 
-      // If approving, assign to current user if not already assigned
-      if (newStatus === 'approved' && userRole === 'psychometrician') {
-        updateData.psychometrician_id = user.id;
-      }
-
-      if (notes.trim()) {
-        updateData.notes = notes.trim();
-      }
-
-      const { error } = await supabase
+      const { data, error: queueError } = await supabase
         .from('appointments')
-        .update(updateData)
-        .eq('id', appointmentId);
+        .select('queue_number')
+        .eq('appointment_date', rescheduleDate)
+        .eq('appointment_type', serviceType)
+        .neq('status', 'cancelled')
+        .order('queue_number', { ascending: false })
+        .limit(1);
 
-      if (error) throw error;
+      if (queueError) {
+        console.error('Queue info error during reschedule:', queueError);
+        throw queueError;
+      }
 
-      // Log audit event for appointment status change
+      const currentMaxQueue = data && data.length > 0 ? data[0].queue_number : 0;
+      const nextQueueNumber = currentMaxQueue + 1;
+
+      if (nextQueueNumber > maxSlots) {
+        setError(`No more slots available on the selected date for this service. Please choose a different date.`);
+        return;
+      }
+
+      const { error: updateError } = await supabase
+        .from('appointments')
+        .update({
+          appointment_date: rescheduleDate,
+          queue_number: nextQueueNumber,
+          status: 'approved',
+          psychometrician_id: user.id,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', selectedAppointment.id);
+
+      if (updateError) {
+        console.error('Error updating appointment during reschedule:', updateError);
+        throw updateError;
+      }
+
       await logAuditEvent({
-        actionType: newStatus === 'cancelled' ? AUDIT_ACTIONS.APPOINTMENT_CANCELLED : AUDIT_ACTIONS.UPDATE,
+        actionType: AUDIT_ACTIONS.UPDATE,
         resourceType: RESOURCE_TYPES.APPOINTMENT,
-        resourceId: appointmentId,
-        description: `Appointment ${newStatus} by ${userRole}`,
+        resourceId: selectedAppointment.id,
+        description: 'Appointment rescheduled and approved by psychometrician',
         details: {
-          appointment_id: appointmentId,
-          old_status: selectedAppointment?.status,
-          new_status: newStatus,
-          updated_by: user.email,
-          user_role: userRole,
-          notes: notes.trim() || null,
-          psychometrician_id: newStatus === 'approved' && userRole === 'psychometrician' ? user.id : null
+          appointment_id: selectedAppointment.id,
+          old_date: selectedAppointment.appointment_date,
+          new_date: rescheduleDate,
+          appointment_type: serviceType,
+          queue_number: nextQueueNumber,
+          psychometrician_id: user.id
         }
       });
 
-      setSuccess(`Appointment ${newStatus} successfully!`);
+      setSuccess('Appointment successfully rescheduled and automatically approved.');
+      setRescheduleDate('');
       setShowModal(false);
       setSelectedAppointment(null);
-      await fetchAppointments(); // Refresh the data
-
-      // Clear success message after 3 seconds
-      setTimeout(() => setSuccess(''), 3000);
-    } catch (error) {
-      console.error('Error updating appointment:', error);
-      setError(`Failed to update appointment: ${error.message}`);
+      await fetchAppointments();
+    } catch (err) {
+      console.error('Error rescheduling appointment:', err);
+      setError(`Failed to reschedule appointment: ${err.message}`);
     } finally {
       setProcessing(null);
     }
   };
 
-  const getStatusBadge = (status) => {
-    const badges = {
-      pending: 'bg-warning text-dark',
-      approved: 'bg-success',
-      rejected: 'bg-danger',
-      completed: 'bg-info',
-      cancelled: 'bg-secondary'
-    };
-    return badges[status] || 'bg-secondary';
-  };
-
-  const getStatusIcon = (status) => {
-    const icons = {
-      pending: <FaClock className="me-1" />,
-      approved: <FaCheck className="me-1" />,
-      rejected: <FaTimes className="me-1" />,
-      completed: <FaCheck className="me-1" />,
-      cancelled: <FaTimes className="me-1" />
-    };
-    return icons[status] || null;
-  };
-
   const openModal = (appointment) => {
     setSelectedAppointment(appointment);
+    setRescheduleDate('');
     setShowModal(true);
   };
 
@@ -418,7 +495,7 @@ const AppointmentManagement = ({ user, userRole }) => {
       <div className="d-flex justify-content-between align-items-center mb-4">
         <div className="d-flex align-items-center">
           <div className="me-3 p-3 rounded-circle" style={{
-            background: 'linear-gradient(45deg, #ff6b6b, #ff9068)',
+            background: '#bd7880',
             color: 'white'
           }}>
             <FaCalendarAlt size={24} />
@@ -437,7 +514,7 @@ const AppointmentManagement = ({ user, userRole }) => {
             onClick={() => fetchAppointments()}
             disabled={loading}
             style={{
-              background: 'linear-gradient(45deg, #ff6b6b, #ff9068)',
+              background: '#bd7880',
               border: 'none',
               color: 'white',
               borderRadius: '15px',
@@ -447,7 +524,7 @@ const AppointmentManagement = ({ user, userRole }) => {
             }}
             onMouseEnter={(e) => {
               e.target.style.transform = 'translateY(-2px)';
-              e.target.style.boxShadow = '0 8px 25px rgba(255, 107, 107, 0.4)';
+              e.target.style.boxShadow = '0 8px 25px rgba(189, 120, 128, 0.4)';
             }}
             onMouseLeave={(e) => {
               e.target.style.transform = 'translateY(0px)';
@@ -482,19 +559,18 @@ const AppointmentManagement = ({ user, userRole }) => {
             Psychometrician Dashboard
           </h6>
           <p className="mb-0">
-            You can see and manage unassigned appointments and appointments assigned to you. 
-            Approving an appointment will automatically assign it to you.
+            You can see unassigned appointments and appointments assigned to you.
           </p>
         </div>
       )}
 
       {/* Statistics Cards */}
       <div className="row mb-4">
-        <div className="col-md-3 mb-3">
+        <div className="col-md-12 mb-3">
           <div
             className="card h-100 shadow border-0 text-center"
             style={{
-              background: 'linear-gradient(135deg, #ff6b6b 60%, #ff9068 100%)',
+              background: '#bd7880',
               color: '#fff',
               borderRadius: '1rem',
               minHeight: 120,
@@ -503,70 +579,10 @@ const AppointmentManagement = ({ user, userRole }) => {
             }}
           >
             <div className="card-body d-flex flex-column justify-content-center">
-              <h4 className="card-title mb-2" style={{ fontWeight: 700, fontSize: '2rem' }}>
-                {appointments.filter(apt => apt.status === 'pending').length}
-              </h4>
-              <p className="card-text mb-0" style={{ fontWeight: 600, letterSpacing: 1 }}>Pending Approval</p>
-            </div>
-          </div>
-        </div>
-        <div className="col-md-3 mb-3">
-          <div
-            className="card h-100 shadow border-0 text-center"
-            style={{
-              background: 'linear-gradient(135deg, #ff9068 60%, #ffcc70 100%)',
-              color: '#fff',
-              borderRadius: '1rem',
-              minHeight: 120,
-              position: 'relative',
-              overflow: 'hidden'
-            }}
-          >
-            <div className="card-body d-flex flex-column justify-content-center">
-              <h4 className="card-title mb-2" style={{ fontWeight: 700, fontSize: '2rem' }}>
-                {appointments.filter(apt => apt.status === 'approved').length}
-              </h4>
-              <p className="card-text mb-0" style={{ fontWeight: 600, letterSpacing: 1 }}>Approved</p>
-            </div>
-          </div>
-        </div>
-        <div className="col-md-3 mb-3">
-          <div
-            className="card h-100 shadow border-0 text-center"
-            style={{
-              background: 'linear-gradient(135deg, #ffcc70 60%, #ffd89b 100%)',
-              color: '#fff',
-              borderRadius: '1rem',
-              minHeight: 120,
-              position: 'relative',
-              overflow: 'hidden'
-            }}
-          >
-            <div className="card-body d-flex flex-column justify-content-center">
-              <h4 className="card-title mb-2" style={{ fontWeight: 700, fontSize: '2rem' }}>
-                {appointments.filter(apt => apt.status === 'completed').length}
-              </h4>
-              <p className="card-text mb-0" style={{ fontWeight: 600, letterSpacing: 1 }}>Completed</p>
-            </div>
-          </div>
-        </div>
-        <div className="col-md-3 mb-3">
-          <div
-            className="card h-100 shadow border-0 text-center"
-            style={{
-              background: 'linear-gradient(135deg, #ffd89b 60%, #ffeaa7 100%)',
-              color: '#fff',
-              borderRadius: '1rem',
-              minHeight: 120,
-              position: 'relative',
-              overflow: 'hidden'
-            }}
-          >
-            <div className="card-body d-flex flex-column justify-content-center">
-              <h4 className="card-title mb-2" style={{ fontWeight: 700, fontSize: '2rem' }}>
+              <h4 className="card-title mb-2" style={{ fontWeight: 700, fontSize: '2rem', color: '#fff' }}>
                 {appointments.length}
               </h4>
-              <p className="card-text mb-0" style={{ fontWeight: 600, letterSpacing: 1 }}>Total {userRole === 'psychometrician' ? '(Yours)' : ''}</p>
+              <p className="card-text mb-0" style={{ fontWeight: 600, letterSpacing: 1, color: '#fff' }}>Total Appointments {userRole === 'psychometrician' ? '(Yours)' : ''}</p>
             </div>
           </div>
         </div>
@@ -578,19 +594,19 @@ const AppointmentManagement = ({ user, userRole }) => {
         overflow: 'hidden',
         background: 'rgba(255, 255, 255, 0.95)',
         backdropFilter: 'blur(10px)',
-        boxShadow: '0 4px 24px rgba(255, 107, 107, 0.15)',
+        boxShadow: '0 4px 24px rgba(189, 120, 128, 0.15)',
         border: 'none'
       }}>
         <div
           className="card-header"
           style={{
-            background: 'linear-gradient(90deg, #ff6b6b 0%, #ff9068 100%)',
+            background: '#bd7880',
             color: '#fff',
             borderBottom: 'none',
             padding: '1.5rem 2rem'
           }}
         >
-          <h6 className="mb-0 d-flex align-items-center" style={{ fontWeight: 800, letterSpacing: 1 }}>
+          <h6 className="mb-0 d-flex align-items-center" style={{ fontWeight: 800, letterSpacing: 1, color: '#fff' }}>
             <span style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -600,44 +616,24 @@ const AppointmentManagement = ({ user, userRole }) => {
               width: 32,
               height: 32,
               marginRight: 12,
-              boxShadow: '0 2px 8px rgba(255, 107, 107, 0.2)'
+              boxShadow: '0 2px 8px rgba(189, 120, 128, 0.2)'
             }}>
-              <FaFilter style={{ color: '#ff6b6b', fontSize: 16 }} />
+              <FaFilter style={{ color: '#bd7880', fontSize: 16 }} />
             </span>
             Filters
           </h6>
         </div>
         <div className="card-body" style={{ padding: '2rem' }}>
           <div className="row">
-            <div className="col-md-3">
-              <label className="form-label fw-bold" style={{ color: '#ff6b6b' }}>Status</label>
-              <select
-                className="form-select"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                style={{
-                  borderRadius: '10px',
-                  border: '2px solid rgba(255, 107, 107, 0.2)',
-                  padding: '10px 15px'
-                }}
-              >
-                <option value="all">All Statuses</option>
-                <option value="pending">Pending</option>
-                <option value="approved">Approved</option>
-                <option value="rejected">Rejected</option>
-                <option value="completed">Completed</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-            </div>
-            <div className="col-md-4">
-              <label className="form-label fw-bold" style={{ color: '#ff9068' }}>Service Type</label>
+            <div className="col-md-5">
+              <label className="form-label fw-bold" style={{ color: '#2c3e50' }}>Service Type</label>
               <select
                 className="form-select"
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value)}
                 style={{
                   borderRadius: '10px',
-                  border: '2px solid rgba(255, 144, 104, 0.2)',
+                  border: '2px solid rgba(189, 120, 128, 0.2)',
                   padding: '10px 15px'
                 }}
               >
@@ -649,8 +645,8 @@ const AppointmentManagement = ({ user, userRole }) => {
                 ))}
               </select>
             </div>
-            <div className="col-md-3">
-              <label className="form-label fw-bold" style={{ color: '#ffcc70' }}>Date</label>
+            <div className="col-md-5">
+              <label className="form-label fw-bold" style={{ color: '#2c3e50' }}>Appointment Date</label>
               <input
                 type="date"
                 className="form-control"
@@ -658,7 +654,7 @@ const AppointmentManagement = ({ user, userRole }) => {
                 onChange={(e) => setDateFilter(e.target.value)}
                 style={{
                   borderRadius: '10px',
-                  border: '2px solid rgba(255, 204, 112, 0.2)',
+                  border: '2px solid rgba(189, 120, 128, 0.2)',
                   padding: '10px 15px'
                 }}
               />
@@ -667,26 +663,26 @@ const AppointmentManagement = ({ user, userRole }) => {
               <button
                 className="btn w-100 shadow-sm"
                 onClick={() => {
-                  setStatusFilter('all');
                   setTypeFilter('all');
                   setDateFilter('');
                 }}
                 style={{
-                  background: 'linear-gradient(45deg, #ffd89b, #ffeaa7)',
+                  background: 'linear-gradient(135deg, #d49a9f 0%, #bd7880 100%)',
                   border: 'none',
                   color: '#fff',
                   borderRadius: '15px',
                   padding: '10px 15px',
                   fontWeight: '600',
-                  transition: 'all 0.3s ease'
+                  transition: 'all 0.3s ease',
+                  boxShadow: '0 4px 15px rgba(189, 120, 128, 0.25)'
                 }}
                 onMouseEnter={(e) => {
                   e.target.style.transform = 'translateY(-2px)';
-                  e.target.style.boxShadow = '0 8px 25px rgba(255, 216, 155, 0.4)';
+                  e.target.style.boxShadow = '0 8px 25px rgba(189, 120, 128, 0.4)';
                 }}
                 onMouseLeave={(e) => {
                   e.target.style.transform = 'translateY(0px)';
-                  e.target.style.boxShadow = '0 4px 15px rgba(0, 0, 0, 0.1)';
+                  e.target.style.boxShadow = '0 4px 15px rgba(189, 120, 128, 0.25)';
                 }}
               >
                 Clear
@@ -696,237 +692,135 @@ const AppointmentManagement = ({ user, userRole }) => {
         </div>
       </div>
 
-      {/* Daily Statistics removed per request */}
-
-      {/* Appointments List */}
-      <div className="card shadow border-0" style={{
+      {/* Appointment Queue Tracker */}
+      <div className="card mb-4 shadow border-0" style={{
         borderRadius: '1.5rem',
         overflow: 'hidden',
         background: 'rgba(255, 255, 255, 0.95)',
         backdropFilter: 'blur(10px)',
-        boxShadow: '0 4px 24px rgba(255, 107, 107, 0.15)',
+        boxShadow: '0 4px 24px rgba(189, 120, 128, 0.15)',
         border: 'none'
       }}>
         <div
           className="card-header"
           style={{
-            background: 'linear-gradient(90deg, #ff6b6b 0%, #ff9068 100%)',
+            background: 'linear-gradient(135deg, #8b5a6b 0%, #bd7880 100%)',
             color: '#fff',
             borderBottom: 'none',
-            padding: '1.5rem 2rem'
+            padding: '1rem 1.5rem'
           }}
         >
-          <h5 className="mb-0 d-flex align-items-center" style={{ fontWeight: 800, letterSpacing: 1 }}>
+          <h6 className="mb-0 d-flex align-items-center" style={{ fontWeight: 800, letterSpacing: 1, color: '#fff' }}>
             <span style={{
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
               background: '#fff',
               borderRadius: '50%',
-              width: 40,
-              height: 40,
-              marginRight: 15,
-              boxShadow: '0 2px 8px rgba(255, 107, 107, 0.2)'
+              width: 32,
+              height: 32,
+              marginRight: 12,
+              boxShadow: '0 2px 8px rgba(0,0,0,0.15)'
             }}>
-              <FaUsers style={{ color: '#ff6b6b', fontSize: 20 }} />
+              <FaListOl style={{ color: '#bd7880', fontSize: 16 }} />
             </span>
-            Appointments ({filteredAppointments.length})
-          </h5>
+            Appointment Queue Tracker
+            {dateFilter && (
+              <span className="ms-2 opacity-90" style={{ fontSize: '0.85rem', fontWeight: 600 }}>
+                — {new Date(dateFilter).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
+              </span>
+            )}
+          </h6>
         </div>
-        <div className="card-body p-0">
-          {filteredAppointments.length > 0 ? (
-            <div className="table-responsive">
-              <table className="table table-hover mb-0">
-                <thead style={{
-                  background: 'linear-gradient(90deg, rgba(255, 107, 107, 0.1) 0%, rgba(255, 144, 104, 0.1) 100%)',
-                  borderBottom: '2px solid rgba(255, 107, 107, 0.2)'
-                }}>
-                  <tr>
-                    <th style={{ color: '#ff6b6b', fontWeight: '700', padding: '1rem' }}>Patient</th>
-                    <th style={{ color: '#ff9068', fontWeight: '700', padding: '1rem' }}>Service</th>
-                    <th style={{ color: '#ffcc70', fontWeight: '700', padding: '1rem' }}>Date</th>
-                    <th style={{ color: '#ffd89b', fontWeight: '700', padding: '1rem' }}>Queue #</th>
-                    <th style={{ color: '#ff6b6b', fontWeight: '700', padding: '1rem' }}>Status</th>
-                    <th style={{ color: '#ffcc70', fontWeight: '700', padding: '1rem' }}>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredAppointments.map(appointment => (
-                    <tr key={appointment.id}>
-                      <td>
-                        <div>
-                          <strong>{appointment.patient_name || 'Unknown Patient'}</strong>
-                          <br />
-                          <small className="text-muted">
-                            {appointment.patient_age} years, {appointment.patient_sex}
-                          </small>
-                        </div>
-                      </td>
-                      <td>
-                        <span className="badge bg-light text-dark">
-                          {appointmentTypes.find(type => type.value === appointment.appointment_type)?.label}
-                        </span>
-                      </td>
-                      <td>
-                        <FaCalendarAlt className="me-1 text-muted" />
-                        {new Date(appointment.appointment_date).toLocaleDateString()}
-                      </td>
-                      <td>
-                        <span className="badge bg-secondary">
-                          #{appointment.queue_number}
-                        </span>
-                      </td>
-                      <td>
-                        <span className={`badge ${getStatusBadge(appointment.status)}`}>
-                          {getStatusIcon(appointment.status)}
-                          {appointment.status.charAt(0).toUpperCase() + appointment.status.slice(1)}
-                        </span>
-                      </td>
-                      <td>
-                        <div className="btn-group" role="group">
-                          <button
-                            className="btn btn-sm shadow-sm"
-                            onClick={() => openModal(appointment)}
-                            title="View Details"
+        <div className="card-body p-3">
+          {(() => {
+            const queueBase = filteredAppointments.filter(apt => apt.status !== 'cancelled');
+            const queueSorted = [...queueBase]
+              .sort((a, b) => {
+                // Sort from latest to oldest by appointment date,
+                // and within the same date, higher queue numbers first
+                const dateA = a.appointment_date || '';
+                const dateB = b.appointment_date || '';
+                const dateCompare = dateB.localeCompare(dateA);
+                if (dateCompare !== 0) return dateCompare;
+                return (b.queue_number ?? 0) - (a.queue_number ?? 0);
+              });
+            const byDate = queueSorted.reduce((acc, apt) => {
+              const d = apt.appointment_date || 'No date';
+              if (!acc[d]) acc[d] = [];
+              acc[d].push(apt);
+              return acc;
+            }, {});
+            if (queueSorted.length === 0) {
+              return (
+                <p className="text-muted mb-0 text-center py-3">
+                  {dateFilter || typeFilter !== 'all'
+                    ? 'No appointments in queue for the current filters.'
+                    : 'Select a date and/or service above to see the queue.'}
+                </p>
+              );
+            }
+            return (
+              <div className="appointment-queue-tracker">
+                {Object.entries(byDate).map(([dateKey, list]) => (
+                  <div key={dateKey} className="mb-3">
+                    {!dateFilter && Object.keys(byDate).length > 1 && (
+                      <div className="small fw-bold text-muted mb-2" style={{ color: '#2c3e50' }}>
+                        {dateKey === 'No date' ? 'No date' : new Date(dateKey).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
+                      </div>
+                    )}
+                    <div className="d-flex flex-wrap gap-2">
+                      {list.map((apt, idx) => (
+                        <div
+                          key={apt.id}
+                          role="button"
+                          onClick={() => openModal(apt)}
+                          className="queue-item d-flex align-items-center gap-2 rounded-3 px-3 py-2 shadow-sm"
+                          style={{
+                            background: idx === 0 ? 'linear-gradient(135deg, rgba(189, 120, 128, 0.2) 0%, rgba(189, 120, 128, 0.08) 100%)' : 'rgba(189, 120, 128, 0.06)',
+                            border: `1px solid ${idx === 0 ? 'rgba(189, 120, 128, 0.4)' : 'rgba(189, 120, 128, 0.15)'}`,
+                            cursor: 'pointer',
+                            transition: 'all 0.2s ease',
+                            minWidth: '180px'
+                          }}
+                          onMouseEnter={(e) => {
+                            e.currentTarget.style.background = 'rgba(189, 120, 128, 0.12)';
+                            e.currentTarget.style.borderColor = 'rgba(189, 120, 128, 0.35)';
+                            e.currentTarget.style.transform = 'translateY(-1px)';
+                          }}
+                          onMouseLeave={(e) => {
+                            e.currentTarget.style.background = idx === 0 ? 'linear-gradient(135deg, rgba(189, 120, 128, 0.2) 0%, rgba(189, 120, 128, 0.08) 100%)' : 'rgba(189, 120, 128, 0.06)';
+                            e.currentTarget.style.borderColor = idx === 0 ? 'rgba(189, 120, 128, 0.4)' : 'rgba(189, 120, 128, 0.15)';
+                            e.currentTarget.style.transform = 'translateY(0)';
+                          }}
+                        >
+                          <span
+                            className="rounded-2 d-inline-flex align-items-center justify-content-center fw-bold text-white flex-shrink-0"
                             style={{
-                              background: 'linear-gradient(45deg, #ff6b6b, #ff9068)',
-                              border: 'none',
-                              color: 'white',
-                              borderRadius: '8px',
-                              padding: '6px 12px',
-                              fontWeight: '600',
-                              transition: 'all 0.3s ease'
-                            }}
-                            onMouseEnter={(e) => {
-                              e.target.style.transform = 'translateY(-2px)';
-                              e.target.style.boxShadow = '0 8px 25px rgba(255, 107, 107, 0.4)';
-                            }}
-                            onMouseLeave={(e) => {
-                              e.target.style.transform = 'translateY(0px)';
-                              e.target.style.boxShadow = '0 4px 15px rgba(0, 0, 0, 0.1)';
+                              width: 28,
+                              height: 28,
+                              fontSize: '0.8rem',
+                              background: idx === 0 ? '#bd7880' : 'rgba(189, 120, 128, 0.6)'
                             }}
                           >
-                            <FaEye />
-                          </button>
-                          {appointment.status === 'pending' && (
-                            <>
-                              <button
-                                className="btn btn-sm shadow-sm"
-                                onClick={() => handleStatusChange(appointment.id, 'approved')}
-                                disabled={processing === appointment.id}
-                                title="Approve"
-                                style={{
-                                  background: 'linear-gradient(45deg, #ff9068, #ffcc70)',
-                                  border: 'none',
-                                  color: 'white',
-                                  borderRadius: '8px',
-                                  padding: '6px 12px',
-                                  fontWeight: '600',
-                                  transition: 'all 0.3s ease'
-                                }}
-                                onMouseEnter={(e) => {
-                                  if (!e.target.disabled) {
-                                    e.target.style.transform = 'translateY(-2px)';
-                                    e.target.style.boxShadow = '0 8px 25px rgba(255, 144, 104, 0.4)';
-                                  }
-                                }}
-                                onMouseLeave={(e) => {
-                                  e.target.style.transform = 'translateY(0px)';
-                                  e.target.style.boxShadow = '0 4px 15px rgba(0, 0, 0, 0.1)';
-                                }}
-                              >
-                                {processing === appointment.id ? (
-                                  <span className="spinner-border spinner-border-sm" role="status"></span>
-                                ) : (
-                                  <FaCheck />
-                                )}
-                              </button>
-                              <button
-                                className="btn btn-sm shadow-sm"
-                                onClick={() => handleStatusChange(appointment.id, 'rejected')}
-                                disabled={processing === appointment.id}
-                                title="Reject"
-                                style={{
-                                  background: 'linear-gradient(45deg, #ff6b6b, #ff8a80)',
-                                  border: 'none',
-                                  color: 'white',
-                                  borderRadius: '8px',
-                                  padding: '6px 12px',
-                                  fontWeight: '600',
-                                  transition: 'all 0.3s ease'
-                                }}
-                                onMouseEnter={(e) => {
-                                  if (!e.target.disabled) {
-                                    e.target.style.transform = 'translateY(-2px)';
-                                    e.target.style.boxShadow = '0 8px 25px rgba(255, 107, 107, 0.4)';
-                                  }
-                                }}
-                                onMouseLeave={(e) => {
-                                  e.target.style.transform = 'translateY(0px)';
-                                  e.target.style.boxShadow = '0 4px 15px rgba(0, 0, 0, 0.1)';
-                                }}
-                              >
-                                {processing === appointment.id ? (
-                                  <span className="spinner-border spinner-border-sm" role="status"></span>
-                                ) : (
-                                  <FaTimes />
-                                )}
-                              </button>
-                            </>
-                          )}
-                          {appointment.status === 'approved' && (
-                            <button
-                              className="btn btn-sm shadow-sm"
-                              onClick={() => handleStatusChange(appointment.id, 'completed')}
-                              disabled={processing === appointment.id}
-                              title="Mark as Completed"
-                              style={{
-                                background: 'linear-gradient(45deg, #ffcc70, #ffd89b)',
-                                border: 'none',
-                                color: 'white',
-                                borderRadius: '8px',
-                                padding: '6px 12px',
-                                fontWeight: '600',
-                                transition: 'all 0.3s ease'
-                              }}
-                              onMouseEnter={(e) => {
-                                if (!e.target.disabled) {
-                                  e.target.style.transform = 'translateY(-2px)';
-                                  e.target.style.boxShadow = '0 8px 25px rgba(255, 204, 112, 0.4)';
-                                }
-                              }}
-                              onMouseLeave={(e) => {
-                                e.target.style.transform = 'translateY(0px)';
-                                e.target.style.boxShadow = '0 4px 15px rgba(0, 0, 0, 0.1)';
-                              }}
-                            >
-                              {processing === appointment.id ? (
-                                <span className="spinner-border spinner-border-sm" role="status"></span>
-                              ) : (
-                                'Complete'
-                              )}
-                            </button>
-                          )}
+                            {apt.queue_number ?? idx + 1}
+                          </span>
+                          <div className="text-truncate small">
+                            <div className="fw-semibold text-dark" style={{ fontSize: '0.9rem' }}>
+                              {apt.patient_name || 'Unknown'}
+                            </div>
+                            <div className="text-muted" style={{ fontSize: '0.75rem' }}>
+                              {appointmentTypes.find(t => t.value === apt.appointment_type)?.label || apt.appointment_type}
+                            </div>
+                          </div>
                         </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="text-center py-5">
-              <FaUsers className="text-muted mb-3" size={48} />
-              <h5 className="text-muted">No appointments found</h5>
-              <p className="text-muted">
-                {statusFilter !== 'all' || typeFilter !== 'all' || dateFilter 
-                  ? 'Try adjusting your filters to see more appointments.'
-                  : userRole === 'psychometrician' 
-                    ? 'No unassigned appointments or appointments assigned to you.'
-                    : 'No appointments have been booked yet.'}
-              </p>
-            </div>
-          )}
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
         </div>
       </div>
 
@@ -935,9 +829,13 @@ const AppointmentManagement = ({ user, userRole }) => {
         <div className="modal fade show" style={{ display: 'block' }} tabIndex="-1">
           <div className="modal-dialog modal-lg">
             <div className="modal-content">
-              <div className="modal-header">
-                <h5 className="modal-title">Appointment Details</h5>
-                <button type="button" className="btn-close" onClick={closeModal}></button>
+              <div className="modal-header" style={{
+                background: 'linear-gradient(135deg, #d49a9f 0%, #bd7880 100%)',
+                borderBottom: 'none',
+                color: '#fff'
+              }}>
+                <h5 className="modal-title" style={{ color: '#fff', fontWeight: 600 }}>Appointment Details</h5>
+                <button type="button" className="btn-close btn-close-white" onClick={closeModal} style={{ filter: 'brightness(0) invert(1)' }}></button>
               </div>
               <div className="modal-body">
                 <div className="row">
@@ -973,7 +871,7 @@ const AppointmentManagement = ({ user, userRole }) => {
                     </table>
                   </div>
                   <div className="col-md-6">
-                    <h6 className="text-info">Appointment Details</h6>
+                    <h6 style={{ color: '#bd7880', fontWeight: 600 }}>Appointment Details</h6>
                     <table className="table table-sm">
                       <tbody>
                         <tr>
@@ -988,20 +886,33 @@ const AppointmentManagement = ({ user, userRole }) => {
                           <td><strong>Queue Number:</strong></td>
                           <td>#{selectedAppointment.queue_number}</td>
                         </tr>
-                        <tr>
-                          <td><strong>Status:</strong></td>
-                          <td>
-                            <span className={`badge ${getStatusBadge(selectedAppointment.status)}`}>
-                              {getStatusIcon(selectedAppointment.status)}
-                              {selectedAppointment.status.charAt(0).toUpperCase() + selectedAppointment.status.slice(1)}
-                            </span>
-                          </td>
-                        </tr>
                       </tbody>
                     </table>
                   </div>
                 </div>
-                
+
+                {userRole === 'psychometrician' && (
+                  <div className="mt-3">
+                    <h6 style={{ color: '#bd7880', fontWeight: 600 }}>Psychometrician Actions</h6>
+                    <div className="mb-3">
+                      <label className="form-label fw-bold" style={{ color: '#2c3e50' }}>
+                        New Appointment Date (Reschedule &amp; Auto-Approve)
+                      </label>
+                      <input
+                        type="date"
+                        className="form-control"
+                        value={rescheduleDate}
+                        onChange={handleRescheduleDateChange}
+                        min={getMinDate()}
+                        max={getMaxDate()}
+                      />
+                      <small className="text-muted">
+                        Selecting a new date will automatically approve this appointment and assign it to you, subject to slot availability.
+                      </small>
+                    </div>
+                  </div>
+                )}
+
                 {selectedAppointment.patient_notes && (
                   <div className="mt-3">
                     <h6 className="text-success">Patient Notes</h6>
@@ -1030,121 +941,14 @@ const AppointmentManagement = ({ user, userRole }) => {
                 </div>
               </div>
               <div className="modal-footer">
-                {selectedAppointment.status === 'pending' && (
-                  <>
-                    <button
-                      type="button"
-                      className="btn shadow-sm"
-                      onClick={() => handleStatusChange(selectedAppointment.id, 'approved')}
-                      disabled={processing === selectedAppointment.id}
-                      style={{
-                        background: 'linear-gradient(45deg, #ff9068, #ffcc70)',
-                        border: 'none',
-                        color: 'white',
-                        borderRadius: '15px',
-                        padding: '10px 20px',
-                        fontWeight: '600',
-                        transition: 'all 0.3s ease'
-                      }}
-                      onMouseEnter={(e) => {
-                        if (!e.target.disabled) {
-                          e.target.style.transform = 'translateY(-2px)';
-                          e.target.style.boxShadow = '0 8px 25px rgba(255, 144, 104, 0.4)';
-                        }
-                      }}
-                      onMouseLeave={(e) => {
-                        e.target.style.transform = 'translateY(0px)';
-                        e.target.style.boxShadow = '0 4px 15px rgba(0, 0, 0, 0.1)';
-                      }}
-                    >
-                      {processing === selectedAppointment.id ? (
-                        <>
-                          <span className="spinner-border spinner-border-sm me-2" role="status"></span>
-                          Processing...
-                        </>
-                      ) : (
-                        <>
-                          <FaCheck className="me-2" />
-                          Approve
-                        </>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn shadow-sm"
-                      onClick={() => handleStatusChange(selectedAppointment.id, 'rejected')}
-                      disabled={processing === selectedAppointment.id}
-                      style={{
-                        background: 'linear-gradient(45deg, #ff6b6b, #ff8a80)',
-                        border: 'none',
-                        color: 'white',
-                        borderRadius: '15px',
-                        padding: '10px 20px',
-                        fontWeight: '600',
-                        transition: 'all 0.3s ease'
-                      }}
-                      onMouseEnter={(e) => {
-                        if (!e.target.disabled) {
-                          e.target.style.transform = 'translateY(-2px)';
-                          e.target.style.boxShadow = '0 8px 25px rgba(255, 107, 107, 0.4)';
-                        }
-                      }}
-                      onMouseLeave={(e) => {
-                        e.target.style.transform = 'translateY(0px)';
-                        e.target.style.boxShadow = '0 4px 15px rgba(0, 0, 0, 0.1)';
-                      }}
-                    >
-                      {processing === selectedAppointment.id ? (
-                        <>
-                          <span className="spinner-border spinner-border-sm me-2" role="status"></span>
-                          Processing...
-                        </>
-                      ) : (
-                        <>
-                          <FaTimes className="me-2" />
-                          Reject
-                        </>
-                      )}
-                    </button>
-                  </>
-                )}
-                {selectedAppointment.status === 'approved' && (
+                {userRole === 'psychometrician' && (
                   <button
                     type="button"
-                    className="btn shadow-sm"
-                    onClick={() => handleStatusChange(selectedAppointment.id, 'completed')}
-                    disabled={processing === selectedAppointment.id}
-                    style={{
-                      background: 'linear-gradient(45deg, #ffcc70, #ffd89b)',
-                      border: 'none',
-                      color: 'white',
-                      borderRadius: '15px',
-                      padding: '10px 20px',
-                      fontWeight: '600',
-                      transition: 'all 0.3s ease'
-                    }}
-                    onMouseEnter={(e) => {
-                      if (!e.target.disabled) {
-                        e.target.style.transform = 'translateY(-2px)';
-                        e.target.style.boxShadow = '0 8px 25px rgba(255, 204, 112, 0.4)';
-                      }
-                    }}
-                    onMouseLeave={(e) => {
-                      e.target.style.transform = 'translateY(0px)';
-                      e.target.style.boxShadow = '0 4px 15px rgba(0, 0, 0, 0.1)';
-                    }}
+                    className="btn btn-primary me-2"
+                    onClick={handleRescheduleAndApprove}
+                    disabled={!rescheduleDate || processing === selectedAppointment.id}
                   >
-                    {processing === selectedAppointment.id ? (
-                      <>
-                        <span className="spinner-border spinner-border-sm me-2" role="status"></span>
-                        Processing...
-                      </>
-                    ) : (
-                      <>
-                        <FaCheck className="me-2" />
-                        Mark as Completed
-                      </>
-                    )}
+                    {processing === selectedAppointment.id ? 'Saving...' : 'Reschedule & Approve'}
                   </button>
                 )}
                 <button 
@@ -1152,21 +956,22 @@ const AppointmentManagement = ({ user, userRole }) => {
                   className="btn shadow-sm" 
                   onClick={closeModal}
                   style={{
-                    background: 'linear-gradient(45deg, #ffd89b, #ffeaa7)',
+                    background: 'linear-gradient(135deg, #d49a9f 0%, #bd7880 100%)',
                     border: 'none',
                     color: 'white',
                     borderRadius: '15px',
                     padding: '10px 20px',
                     fontWeight: '600',
-                    transition: 'all 0.3s ease'
+                    transition: 'all 0.3s ease',
+                    boxShadow: '0 4px 15px rgba(189, 120, 128, 0.25)'
                   }}
                   onMouseEnter={(e) => {
                     e.target.style.transform = 'translateY(-2px)';
-                    e.target.style.boxShadow = '0 8px 25px rgba(255, 216, 155, 0.4)';
+                    e.target.style.boxShadow = '0 8px 25px rgba(189, 120, 128, 0.4)';
                   }}
                   onMouseLeave={(e) => {
                     e.target.style.transform = 'translateY(0px)';
-                    e.target.style.boxShadow = '0 4px 15px rgba(0, 0, 0, 0.1)';
+                    e.target.style.boxShadow = '0 4px 15px rgba(189, 120, 128, 0.25)';
                   }}
                 >
                   Close

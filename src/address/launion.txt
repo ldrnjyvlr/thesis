@@ -1,0 +1,616 @@
+La Union:
+Agoo:
+• Ambitacay
+• Balawarte
+• Capas
+• Consolacion
+• Macalva Central
+• Macalva Norte
+• Macalva Sur
+• Nazareno
+• Purok
+• San Agustin East
+• San Agustin Norte
+• San Agustin Sur
+• San Antonio
+• San Francisco
+• San Isidro Norte
+• San Isidro Sur
+• San Joaquin Norte
+• San Joaquin Sur
+• San Jose
+• San Jose Norte
+• San Jose Sur
+• San Manuel Norte
+• San Manuel Sur
+• San Miguel
+• San Nicolas Central
+• San Nicolas East
+• San Nicolas West
+• San Pedro
+• San Roque East
+• San Roque West
+• San Vicente Norte
+• San Vicente Sur
+• Santa Fe
+• Santa Maria
+• Santa Monica
+• Santa Rita
+• Santo Tomas Norte
+• Santo Tomas Sur
+• Tebag East
+• Tebag West
+• Tubao
+• Ubagan
+• Balayata
+• Calapangan
+• Darigayos
+• Maura
+• Oaqui
+• Poblacion
+• Santa Barbara  
+
+Aringay:
+• Alaska
+• Basca
+• Dulao
+• Gallano
+• Macabato
+• Manga
+• Pangao-aoan East
+• Pangao-aoan West
+• Poblacion
+• Samara
+• San Benito Sur
+• San Benito Norte
+• San Eugenio
+• San Juan East
+• San Simon East
+• San Simon West
+• Santa Cecilia
+• Santa Lucia
+• Santa Rita East
+• Santa Rita West
+• Santo Rosario East
+• Santo Rosario West
+• Taboc
+• Tavora Proper 
+
+Bacnotan:
+• Agtipal
+• Arosip
+• Bacqui
+• Bacsil
+• Bagutot
+• Ballogo
+• Baroro
+• Bitalag
+• Bulala
+• Burayoc
+• Bussaoit
+• Cabaroan
+• Cabarsican
+• Cabugao
+• Calautit
+• Carcarmay
+• Casiaman
+• Galongen
+• Guinabang
+• Legleg
+• Lisqueb
+• Mabanengbeng 1st
+• Mabanengbeng 2nd
+• Maragayap
+• Nagatiran
+• Nagsaraboan
+• Nagsimbaanan
+• Nangalisan
+• Narra
+• Ortega
+• Oya-oy
+• Paagan
+• Pandan
+• Pang-pang
+• Poblacion
+• Quirino
+• Raois
+• Salincob
+• San Martin
+• Santa Cruz
+• Santa Rita
+• Sapilang
+• Sayoan
+• Sipulo
+• Tammocalao
+• Ubbog
+• Zaragosa 
+Bagulin:
+• Alibangsay
+• Baay
+• Cambaly
+• Cardiz
+• Dagup
+• Libbo
+• Suyo (Poblacion)
+• Tagudtud
+• Tio-angan
+• Wallayan  
+
+Balaoan:
+• Almieda
+• Antonino
+• Apatut
+• Ar-arampang
+• Baracbac Este
+• Baracbac Oeste
+• Bet-ang
+• Bulbulala
+• Bungol
+• Butubut Este
+• Butubut Norte
+• Butubut Oeste
+• Butubut Sur
+• Cabuaan Oeste (Pob.)
+• Calliat
+• Calungbuyan
+• Camiling
+• Dr. Camilo Osias Poblacion (Cabuaan Este)
+• Masupe
+• Nagsabaran Norte
+• Nagsabaran Sur
+• Nalasin
+• Pagleddegan
+• Pa-o
+• Pantar Norte
+• Pantar Sur
+• Paraoir
+• Patpata
+• Sabang Norte
+• Sabang Sur
+• Sablut
+• San Pablo
+• Sinapangan Norte
+• Sinapangan Sur
+• Tal-lipugo
+• Ubbog Norte  
+
+Bangar:
+• Agdeppa
+• Alzate
+• Bangaoilan East
+• Bangaoilan West
+• Barraca
+• Cadapli
+• Caggao
+• Central East No. 1 (Poblacion)
+• Central East No. 2 (Poblacion)
+• Central West No. 1 (Poblacion)
+• Central West No. 2 (Poblacion)
+• Central West No. 3 (Poblacion)
+• Consuegra
+• General Prim East
+• General Prim West
+• General Terrero
+• Luzong Norte
+• Luzong Sur
+• Maria Cristina East
+• Maria Cristina West
+• Mindoro
+• Nagsabaran
+• Paratong No. 3
+• Paratong No. 4
+• Paratong Norte
+• Quintarong
+• Reyna Regente
+• Rissing
+• San Blas
+• San Cristobal
+• Sinapangan Norte
+• Sinapangan Sur
+• Ubbog  
+
+Bauang:
+• Acao
+• Baccuit Norte
+• Baccuit Sur
+• Bagbag
+• Ballay
+• Bawanta
+• Boy-utan
+• Bucayab
+• Cabalayangan
+• Cabisilan
+• Calumbaya
+• Carmay
+• Casilagan
+• Central East (Poblacion)
+• Central West (Poblacion)
+• Dili
+• Disso-or
+• Guerrero
+• Lower San Agustin
+• Nagrebcan
+• Pagdalagan Sur
+• Palintucang
+• Palugsi-Limmansangan
+• Parian Este
+• Parian Oeste
+• Paringao
+• Payocpoc Norte Este
+• Payocpoc Norte Oeste
+• Payocpoc Sur
+• Pilar
+• Pottot
+• Pudoc
+• Pugo
+• Quinavite
+• Santa Monica
+• Santiago
+• Taberna
+• Upper San Agustin
+• Urayong
+ 
+Burgos:
+• Agpay
+• Bilis
+• Caoayan
+• Dalacdac
+• Delles
+• Imelda
+• Libtong
+• Linuan
+• Lower Tumapoc
+• New Poblacion (Poblacion)
+• Old Poblacion (Poblacion)
+• Upper Tumapoc  
+
+Caba:
+• Bautista
+• Gana
+• Juan Cartas
+• Las-ud
+• Liquicia
+• Poblacion Norte
+• Poblacion Sur
+• San Carlos
+• San Cornelio
+• San Fermin
+• San Gregorio
+• San Jose
+• Santiago Norte
+• Santiago Sur
+• Talingoog
+• Urayong
+• Wenceslao  
+
+Luna:
+• Alcala
+• Ayaoan
+• Barangobong
+• Barrientos
+• Bungro
+• Buselbusel
+• Cabalitocan
+• Cantoria No. 1
+• Cantoria No. 2
+• Cantoria No. 3
+• Cantoria No. 4
+• Carisquis
+• Darigayos
+• Magallanes
+• Magsiping
+• Mamay
+• Nagrebcan
+• Nalvo Norte
+• Nalvo Sur
+• Napaset
+• Oaqui No. 1
+• Oaqui No. 2
+• Oaqui No. 3
+• Oaqui No. 4
+• Pila
+• Pitpitac
+• Rimos No. 1
+• Rimos No. 2
+• Rimos No. 3
+• Rimos No. 4
+• Rimos No. 5
+• Rissing
+• Salcedo
+• Santo Domingo Norte
+• Santo Domingo Sur
+• Sucoc Norte
+• Sucoc Sur
+• Suyo
+• Tallaoen
+• Victoria 
+
+Naguilian:
+• Aguioas
+• Al-alinao Norte
+• Al-alinao Sur
+• Ambaracao Norte
+• Ambaracao Sur
+• Angin
+• Balecbec
+• Bancagan
+• Baraoas Norte
+• Baraoas Sur
+• Bariquir
+• Bato
+• Bimmotobot
+• Cabaritan Norte
+• Cabaritan Sur
+• Casilagan
+• Dal-lipaoen
+• Daramuangan
+• Guesset
+• Gusing Norte
+• Gusing Sur
+• Imelda
+• Lioac Norte
+• Lioac Sur
+• Magungunay
+• Mamat-ing Norte
+• Mamat-ing Sur
+• Nagsidorisan
+• Natividad (Poblacion)
+• Ortiz (Poblacion)
+• Ribsuan
+• San Antonio
+• San Isidro
+• Sili
+• Suguidan Norte
+• Suguidan Sur
+• Tuddingan
+  
+
+Pugo:
+• Ambalite
+• Ambangonan
+• Cares
+• Cuenca
+• Duplas
+• Maoasoas Norte
+• Maoasoas Sur
+• Palina
+• Poblacion East
+• Poblacion West
+• San Luis
+• Saytan
+• Tavora East
+• Tavora Proper
+ 
+Rosario:
+• Alipang
+• Ambangonan
+• Amlang
+• Bacani
+• Bangar
+• Bani
+• Bong-og
+• Butacan
+• Cadumanian
+• Camp One
+• Carunuan
+• Casilagan
+• Cataguingtingan
+• Concepcion
+• Damortis
+• Gumot-nagcolaran
+• Inabaan
+• Nagcuralan
+• Olingay
+• Padang
+• Poblacion East
+• Poblacion West
+• Puzon
+• Ramas
+• Salincob
+• San Jose
+• Subusub
+• Tabtabungao
+• Tanglag
+• Sinaleng
+• Udiao
+• Villarosa
+• Antipas  
+
+San Fernando:
+• Abut
+• Ambangonan
+• Amburusay
+• Anonas
+• Antipolo
+• Apalla
+• Apaleng
+• Bacsil
+• Bactad
+• Bagakay
+• Bangbangolan
+• Bangcusay
+• Baraoas
+• Bato
+• Biday
+• Birunget
+• Bitao
+• Bitoon
+• Bungro
+• Cabaroan
+• Cabugao
+• Calabugao
+• Canaoay
+• Carlatan
+• Catbangen
+• Dalumpinas Este
+• Dalumpinas Oeste
+• Dallangayan Este
+• Dallangayan Oeste
+• Ilocanos Norte
+• Ilocanos Sur
+• Lingsat
+• Madayegdeg
+• Mameltac
+• Mamina
+• Nagturot
+• Namuac
+• Namtutan
+• Narra Este
+• Narra Oeste
+• Pagdaraoan
+• Pagdalagan
+• Pagudpud
+• Parian
+• Pias
+• Poblacion (Barangay I)
+• Poblacion (Barangay II)
+• Poblacion (Barangay III)
+• Poblacion (Barangay IV)
+• Poro
+• Puspus
+• Sagayad
+• San Agustin
+• San Francisco
+• San Vicente
+• Saoay
+• Sibuan-Otong
+• Tanquigan
+• Tebag East
+• Tebag Weste  
+
+San Gabriel:
+• Amontoc
+• Apayao
+• Balbalayang
+• Bayabas
+• Bucao
+• Bumbuneg
+• Daking
+• Lacong
+• Lipay Este
+• Lipay Norte
+• Lipay Proper
+• Lipay Sur
+• Lon-oy
+• Poblacion
+• Polipol  
+
+San Juan:
+• Allangigan
+• Aludaid
+• Bacsayan
+• Balballosa
+• Bambanay
+• Bugbugcao
+• Caarusipan
+• Cabaroan
+• Cabugnayan
+• Cacapian
+• Caculangan
+• Calincamasan
+• Casilagan
+• Catdongan
+• Dangdangla
+• Dasay
+• Dinanum
+• Duplas
+• Guinguinabang
+• Ili Norte (Poblacion)
+• Ili Sur (Poblacion)
+• Legleg
+• Lubing
+• Nadsaag
+• Nagsabaran
+• Naguirangan
+• Naguituban
+• Nagyubuyuban
+• Oaquing
+• Pacpacac
+• Pagdildilan
+• Panicsican
+• Quidem
+• San Felipe
+• Santa Rosa
+• Santo Rosario
+• Saracat
+• Sinapangan
+• Taboc
+• Talogtog
+• Urbiztondo  
+
+Santo Tomas:
+• Ambitacay
+• Bail
+• Balaoc
+• Balsaan
+• Baybay
+• Cabaruan
+• Casantaan
+• Casilagan
+• Cupang
+• Damortis
+• Fernando
+• Kauswagan
+• Kinan-oan
+• La Union
+• La Victoria
+• Linong
+• Lomboy
+• Malabago
+• Namboongan
+• Namonitan
+• Patac
+• Poblacion
+• Pongpong
+• Tubod  
+
+Santol:
+• Corrooy
+• Lettac Norte
+• Lettac Sur
+• Mangaan
+• Paagan
+• Poblacion
+• Puguil
+• Ramot
+• Sapdaan
+• Sasaba
+• Tubaday  
+
+Sudipen:
+• Bigbiga
+• Bulalaan
+• Castro
+• Duplas
+• Ilocano
+• Ipet
+• Maliclico
+• Namaltugan
+• Old Central (Nagpanaoan)
+• Poblacion
+• Porporiket
+• San Francisco Norte
+• San Francisco Sur
+• Sengngat
+• Turod
+• Up-uplas 
+
+Tubao:
+• Amallapay
+• Anduyan
+• Caoigue
+• Francia Sur
+• Francia West
+• Garcia
+• Gonzales
+• Halog East
+• Halog West
+• Leones East
+• Leones West
+• Lloren
+• Lut-ay
+• Poblacion
+• Pugaro
+• Raois
+• Rizal
+• Tavora Proper

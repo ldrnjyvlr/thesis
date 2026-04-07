@@ -30,6 +30,7 @@ const Reports = ({ user, userRole }) => {
     },
     recentTests: []
   });
+  const [bpiInterpretations, setBpiInterpretations] = useState({});
 
   useEffect(() => {
     if (user && userRole) {
@@ -45,6 +46,47 @@ const Reports = ({ user, userRole }) => {
     });
     setFilteredTests(filtered);
   }, [tests, searchQuery]);
+
+  // Load BPI interpretations when viewing neuropsychological reports
+  useEffect(() => {
+    if (reportType !== 'neuropsychological') {
+      return;
+    }
+
+    const fetchBpiInterpretations = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('interpretation_templates')
+          .select('category, score_range, interpretation')
+          .eq('test_type', 'BPI');
+
+        if (error) {
+          throw error;
+        }
+
+        if (!data || data.length === 0) {
+          setBpiInterpretations({});
+          return;
+        }
+
+        const grouped = data.reduce((acc, row) => {
+          const { category, score_range, interpretation } = row;
+          if (!acc[category]) {
+            acc[category] = {};
+          }
+          acc[category][score_range] = interpretation;
+          return acc;
+        }, {});
+
+        setBpiInterpretations(grouped);
+      } catch (error) {
+        console.error('Error fetching BPI interpretations for reports:', error);
+        setBpiInterpretations({});
+      }
+    };
+
+    fetchBpiInterpretations();
+  }, [reportType]);
 
   const fetchStatistics = async () => {
     try {
@@ -576,7 +618,24 @@ const Reports = ({ user, userRole }) => {
                   <td>{test.psychologist_name}</td>
                   <td>
                     <button 
-                      className="btn btn-sm btn-info me-2"
+                      className="btn btn-sm me-2"
+                      style={{
+                        background: '#bd7880',
+                        border: 'none',
+                        color: 'white',
+                        borderRadius: '10px',
+                        padding: '8px 16px',
+                        fontWeight: '500',
+                        transition: 'all 0.3s ease'
+                      }}
+                      onMouseEnter={(e) => {
+                        e.target.style.transform = 'translateY(-2px)';
+                        e.target.style.boxShadow = '0 6px 20px rgba(189, 120, 128, 0.4)';
+                      }}
+                      onMouseLeave={(e) => {
+                        e.target.style.transform = 'translateY(0px)';
+                        e.target.style.boxShadow = '0 2px 10px rgba(0, 0, 0, 0.1)';
+                      }}
                       onClick={() => handleSelectTest(test)}
                     >
                       <FaEye /> View
@@ -810,51 +869,110 @@ const Reports = ({ user, userRole }) => {
                 {selectedTest.workplace_skills && (
                   <div className="table-responsive">
                     <table className="table table-bordered">
-                      <thead>
+                      <thead className="table-light">
                         <tr>
-                          <th>Skill Area</th>
+                          <th>Workplace Skill</th>
                           <th>Rating</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {Object.entries(selectedTest.workplace_skills).map(([skill, value]) => {
-                          const skillName = skill === 'summary' ? 'Overall Rating' : 
-                            skill.split(/(?=[A-Z])/).join(' ').replace(/^./, str => str.toUpperCase());
-                            
-                          if (skill === 'summary') {
-                            return (
-                              <tr key={skill} className="table-info">
-                                <td><strong>{skillName}</strong></td>
-                                <td><strong>{value}</strong></td>
-                              </tr>
-                            );
-                          }
-                            
+                        {/* Define the specific skills in order as shown in the image */}
+                        {[
+                          { key: 'communication', label: 'Communication' },
+                          { key: 'adaptingToChange', label: 'Adapting to Change' },
+                          { key: 'problemSolving', label: 'Problem Solving' },
+                          { key: 'workEthics', label: 'Work Ethics' },
+                          { key: 'technologicalLiteracy', label: 'Technological Literacy' },
+                          { key: 'teamwork', label: 'Teamwork' }
+                        ].map(({ key, label }) => {
+                          const value = selectedTest.workplace_skills[key];
+                          const displayValue = value === 'above_average' ? 'Above Average' : 
+                                            value === 'average' ? 'Average' : 
+                                            value === 'below_average' ? 'Below Average' : 'Average';
+                          
                           return (
-                            <tr key={skill}>
-                              <td>{skillName}</td>
+                            <tr key={key}>
+                              <td>{label}</td>
                               <td>
-                                <span className={`badge ${
-                                  value === 'above_average' ? 'bg-success' :
-                                  value === 'average' ? 'bg-primary' :
-                                  value === 'below_average' ? 'bg-warning' : 'bg-secondary'
-                                }`}>
-                                  {value?.replace('_', ' ').replace(/^./, str => str.toUpperCase())}
-                                </span>
+                                <div className="dropdown-display">
+                                  <select className="form-select form-select-sm" disabled style={{
+                                    background: 'white',
+                                    border: '1px solid #dee2e6',
+                                    borderRadius: '0.375rem',
+                                    padding: '0.375rem 0.75rem',
+                                    fontSize: '0.875rem',
+                                    appearance: 'none',
+                                    backgroundImage: 'url("data:image/svg+xml,%3csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 16 16\'%3e%3cpath fill=\'none\' stroke=\'%23343a40\' stroke-linecap=\'round\' stroke-linejoin=\'round\' stroke-width=\'2\' d=\'m1 6 7 7 7-7\'/%3e%3c/svg%3e")',
+                                    backgroundRepeat: 'no-repeat',
+                                    backgroundPosition: 'right 0.75rem center',
+                                    backgroundSize: '16px 12px'
+                                  }}>
+                                    <option value={value} selected>{displayValue}</option>
+                                  </select>
+                                </div>
                               </td>
                             </tr>
                           );
                         })}
+                        
+                        {/* Summary Type row - positioned right after Teamwork */}
+                        <tr style={{ backgroundColor: '#e3f2fd' }}>
+                          <td><strong>Summary</strong></td>
+                          <td>
+                            <div className="dropdown-display">
+                              <select className="form-select form-select-sm" disabled style={{
+                                background: 'white',
+                                border: '1px solid #dee2e6',
+                                borderRadius: '0.375rem',
+                                padding: '0.375rem 0.75rem',
+                                fontSize: '0.875rem',
+                                appearance: 'none',
+                                backgroundImage: 'url("data:image/svg+xml,%3csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 16 16\'%3e%3cpath fill=\'none\' stroke=\'%23343a40\' stroke-linecap=\'round\' stroke-linejoin=\'round\' stroke-width=\'2\' d=\'m1 6 7 7 7-7\'/%3e%3c/svg%3e")',
+                                backgroundRepeat: 'no-repeat',
+                                backgroundPosition: 'right 0.75rem center',
+                                backgroundSize: '16px 12px'
+                              }}>
+                                <option value="average" selected>Average</option>
+                              </select>
+                            </div>
+                          </td>
+                        </tr>
                       </tbody>
                     </table>
                   </div>
                 )}
-                {selectedTest.workplace_skills_interpretation && (
-                  <div className="mt-3">
-                    <h6>Workplace Skills Interpretation:</h6>
-                    <p>{selectedTest.workplace_skills_interpretation}</p>
+                
+                {/* Summary Section */}
+                <div className="mt-4">
+                  <div className="row">
+                    <div className="col-md-12">
+                      <div className="card" style={{ backgroundColor: '#e3f2fd' }}>
+                        <div className="card-body">
+                          <div className="row">
+                            <div className="col-md-12">
+                              <label className="form-label fw-bold">Interpretation:</label>
+                              <textarea 
+                                className="form-control" 
+                                rows="4" 
+                                disabled
+                                style={{
+                                  border: '1px solid #90caf9',
+                                  borderRadius: '0.375rem',
+                                  backgroundColor: '#f8f9fa'
+                                }}
+                                placeholder="Summary will be generated based on selected type..."
+                                value={selectedTest.workplace_skills_interpretation || selectedTest.workplace_skills?.summary || ''}
+                              ></textarea>
+                              <small className="form-text text-muted mt-1">
+                                Select summary type above to generate interpretation
+                              </small>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                )}
+                </div>
               </div>
             </div>
           </div>
@@ -863,132 +981,340 @@ const Reports = ({ user, userRole }) => {
       case 'neuropsychological':
         return (
           <div className="test-results">
-            <h5 className="mb-3">Mini-Mental State Examination (MMSE)</h5>
-            <div className="card mb-4">
-              <div className="card-body">
-                {selectedTest.mmse_results && (
-                  <div className="table-responsive">
-                    <table className="table table-bordered">
-                      <thead>
-                        <tr>
-                          <th>Category</th>
-                          <th>Score</th>
-                          <th>Interpretation</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr>
-                          <td>Orientation</td>
-                          <td>{selectedTest.mmse_results?.orientation || "N/A"}</td>
-                          <td>
-                            {parseInt(selectedTest.mmse_results?.orientation) >= 8 
-                              ? "Good orientation to time and place" 
-                              : "Disorientation present"}
-                          </td>
-                        </tr>
-                        <tr>
-                          <td>Registration</td>
-                          <td>{selectedTest.mmse_results?.registration || "N/A"}</td>
-                          <td>
-                            {parseInt(selectedTest.mmse_results?.registration) >= 2 
-                              ? "Adequate registration abilities" 
-                              : "Impaired registration"}
-                          </td>
-                        </tr>
-                        <tr>
-                          <td>Attention & Calculation</td>
-                          <td>{selectedTest.mmse_results?.attention_calculation || "N/A"}</td>
-                          <td>
-                            {parseInt(selectedTest.mmse_results?.attention_calculation) >= 4 
-                              ? "Good concentration and calculation" 
-                              : "Difficulty with concentration/calculation"}
-                          </td>
-                        </tr>
-                        <tr>
-                          <td>Recall</td>
-                          <td>{selectedTest.mmse_results?.recall || "N/A"}</td>
-                          <td>
-                            {parseInt(selectedTest.mmse_results?.recall) >= 2 
-                              ? "Intact short-term recall" 
-                              : "Impaired recall abilities"}
-                          </td>
-                        </tr>
-                        <tr>
-                          <td>Language</td>
-                          <td>{selectedTest.mmse_results?.language || "N/A"}</td>
-                          <td>
-                            {parseInt(selectedTest.mmse_results?.language) >= 7 
-                              ? "Language functions intact" 
-                              : "Language impairment present"}
-                          </td>
-                        </tr>
-                        <tr>
-                          <td>Copying</td>
-                          <td>{selectedTest.mmse_results?.copying || "N/A"}</td>
-                          <td>
-                            {parseInt(selectedTest.mmse_results?.copying) >= 1 
-                              ? "Adequate visuospatial skills" 
-                              : "Impaired visuospatial abilities"}
-                          </td>
-                        </tr>
-                        <tr className="table-info">
-                          <td><strong>Total Score</strong></td>
-                          <td>
-                            <strong>
-                              {selectedTest.mmse_results 
-                                ? Object.values(selectedTest.mmse_results).reduce((sum, val) => sum + (parseInt(val) || 0), 0) 
-                                : "N/A"}/30
-                            </strong>
-                          </td>
-                          <td>
-                            <strong>
-                              {selectedTest.mmse_results &&
-                                (() => {
-                                  const total = Object.values(selectedTest.mmse_results).reduce(
-                                    (sum, val) => sum + (parseInt(val) || 0), 0
-                                  );
-                                  if (total >= 24) return "Normal cognitive function";
-                                  if (total >= 19) return "Mild cognitive impairment";
-                                  if (total >= 10) return "Moderate cognitive impairment";
-                                  return "Severe cognitive impairment";
-                                })()
-                              }
-                            </strong>
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
+            {/* Observations Section */}
+            {selectedTest.observations && (
+              <>
+                <h5 className="mb-3">Observations</h5>
+                <div className="card mb-4">
+                  <div className="card-body">
+                    <div className="table-responsive">
+                      <table className="table table-bordered">
+                        <tbody>
+                          <tr>
+                            <td width="30%"><strong>APPEARANCE</strong></td>
+                            <td>{selectedTest.observations.appearance || "N/A"}</td>
+                          </tr>
+                          <tr>
+                            <td><strong>SPEECH</strong></td>
+                            <td>{selectedTest.observations.speech || "N/A"}</td>
+                          </tr>
+                          <tr>
+                            <td><strong>EYE CONTACT</strong></td>
+                            <td>{selectedTest.observations.eye_contact || "N/A"}</td>
+                          </tr>
+                          <tr>
+                            <td><strong>MOTOR ACTIVITY</strong></td>
+                            <td>{selectedTest.observations.motor_activity || "N/A"}</td>
+                          </tr>
+                          <tr>
+                            <td><strong>AFFECT</strong></td>
+                            <td>{selectedTest.observations.affect || "N/A"}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
-                )}
-              </div>
-            </div>
+                </div>
+              </>
+            )}
+
+            {/* Mental Status Examination */}
+            {selectedTest.mental_status_exam && (
+              <>
+                <h5 className="mb-3">Mental Status Examination</h5>
+                <div className="card mb-4">
+                  <div className="card-body">
+                    <div className="table-responsive">
+                      <table className="table table-bordered">
+                        <thead>
+                          <tr>
+                            <th width="20%">Area</th>
+                            <th width="30%">Score</th>
+                            <th width="50%">Description</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td><strong>ORIENTATION</strong></td>
+                            <td>
+                              {selectedTest.mental_status_exam.orientation_score || "0"}/{selectedTest.mental_status_exam.orientation_total || "10"}
+                            </td>
+                            <td>
+                              {selectedTest.mental_status_exam.orientation_description || `The client answered ${selectedTest.mental_status_exam.orientation_score || '0'}/${selectedTest.mental_status_exam.orientation_total || '10'} questions correctly about time and place.`}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td><strong>REGISTRATION</strong></td>
+                            <td>
+                              {selectedTest.mental_status_exam.registration_score || "0"}/{selectedTest.mental_status_exam.registration_total || "3"}
+                            </td>
+                            <td>
+                              {selectedTest.mental_status_exam.registration_description || `The client repeated ${selectedTest.mental_status_exam.registration_score || '0'}/${selectedTest.mental_status_exam.registration_total || '3'} words correctly.`}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td><strong>ATTENTION AND CALCULATION</strong></td>
+                            <td>
+                              {selectedTest.mental_status_exam.attention_calculation_score || "0"}/{selectedTest.mental_status_exam.attention_calculation_total || "1"}
+                            </td>
+                            <td>
+                              {selectedTest.mental_status_exam.attention_calculation_description || `The client ${selectedTest.mental_status_exam.attention_calculation_score === '1' ? 'was' : 'wasn\'t'} able to focus during the examination and perform calculations.`}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td><strong>RECALL</strong></td>
+                            <td>
+                              {selectedTest.mental_status_exam.recall_score || "0"}/{selectedTest.mental_status_exam.recall_total || "3"}
+                            </td>
+                            <td>
+                              {selectedTest.mental_status_exam.recall_description || `The client recalled ${selectedTest.mental_status_exam.recall_score || '0'}/${selectedTest.mental_status_exam.recall_total || '3'} words mentioned by the examiner.`}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td><strong>LANGUAGE</strong></td>
+                            <td>
+                              {selectedTest.mental_status_exam.language_score || "0"}/{selectedTest.mental_status_exam.language_total || "1"}
+                            </td>
+                            <td>
+                              {selectedTest.mental_status_exam.language_description || `The client ${selectedTest.mental_status_exam.language_score === '1' ? 'has' : 'doesn\'t have'} good verbal and written communication skills.`}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td><strong>COPYING</strong></td>
+                            <td>
+                              {selectedTest.mental_status_exam.copying_score || "0"}/{selectedTest.mental_status_exam.copying_total || "1"}
+                            </td>
+                            <td>
+                              {selectedTest.mental_status_exam.copying_description || `The client ${selectedTest.mental_status_exam.copying_score === '1' ? 'was' : 'wasn\'t'} able to copy the image presented.`}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
             
-            <h5 className="mb-3">Culture Fair Intelligence Test (CFIT)</h5>
-            <div className="card mb-4">
-              <div className="card-body">
-                {selectedTest.cfit_results && (
-                  <>
-                    <div className="row">
+            {/* Culture Fair Intelligence Test (CFIT) */}
+            {selectedTest.cfit_results && (
+              <>
+                <h5 className="mb-3">Culture Fair Intelligence Test (CFIT)</h5>
+                <div className="card mb-4">
+                  <div className="card-body">
+                    <div className="row mb-3">
                       <div className="col-md-4">
-                        <p><strong>Raw Score:</strong> {selectedTest.cfit_results?.raw_score || "N/A"}</p>
+                        <p><strong>Raw Score:</strong> {selectedTest.cfit_results.raw_score || "N/A"}</p>
                       </div>
                       <div className="col-md-4">
-                        <p><strong>Percentile:</strong> {selectedTest.cfit_results?.percentile || "N/A"}</p>
+                        <p><strong>IQ Equivalent:</strong> {selectedTest.cfit_results.iq_equivalent || "N/A"}</p>
                       </div>
                       <div className="col-md-4">
-                        <p><strong>IQ Equivalent:</strong> {selectedTest.cfit_results?.iq_equivalent || "N/A"}</p>
+                        <p><strong>Percentile:</strong> {selectedTest.cfit_results.percentile || "N/A"}</p>
                       </div>
                     </div>
-                    {selectedTest.cfit_results?.interpretation && (
-                      <div className="mt-3">
+                    
+                    {selectedTest.cfit_results.interpretation && (
+                      <div className="mb-3">
                         <h6>Interpretation</h6>
                         <p>{selectedTest.cfit_results.interpretation}</p>
                       </div>
                     )}
-                  </>
-                )}
-              </div>
-            </div>
+
+                    {selectedTest.cfit_results.iq_equivalent && (
+                      <div className="alert alert-info">
+                        <strong>IQ Classification: </strong>
+                        {(() => {
+                          const iq = parseInt(selectedTest.cfit_results.iq_equivalent);
+                          if (!iq) return "Not yet determined";
+                          if (iq >= 130) return "Very Superior (130+)";
+                          if (iq >= 120) return "Superior (120-129)";
+                          if (iq >= 110) return "High Average (110-119)";
+                          if (iq >= 90) return "Average (90-109)";
+                          if (iq >= 80) return "Low Average (80-89)";
+                          if (iq >= 70) return "Borderline (70-79)";
+                          return "Extremely Low (Below 70)";
+                        })()}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* Basic Personality Inventory (BPI) */}
+            {selectedTest.bpi_results && (
+              <>
+                <h5 className="mb-3">Basic Personality Inventory (BPI)</h5>
+                <div className="card mb-4">
+                  <div className="card-body">
+                    <p className="mb-3">The client's scores in the 12 scales of Basic Personality Inventory are presented as follows:</p>
+                    
+                    <div className="table-responsive">
+                      <table className="table table-bordered">
+                        <thead>
+                          <tr>
+                            <th>Scale</th>
+                            <th>Low Score</th>
+                            <th>High Score</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {Object.entries(selectedTest.bpi_results).map(([scale, value]) => {
+                            const label = scale
+                              .split('_')
+                              .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+                              .join(' ');
+                            
+                            return (
+                              <tr key={scale}>
+                                <td>{label}</td>
+                                <td className="text-center">
+                                  {value === 'low' ? '✓' : ''}
+                                </td>
+                                <td className="text-center">
+                                  {value === 'high' ? '✓' : ''}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="mt-4">
+                      <h6 className="mb-3">BPI Interpretation:</h6>
+                      <div className="border rounded p-3">
+                        {Object.entries(selectedTest.bpi_results).map(([scale, value]) => {
+                          const label = scale
+                            .split('_')
+                            .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+                            .join(' ');
+
+                          const scaleInterpretations = bpiInterpretations[scale];
+                          const interpretation = scaleInterpretations ? (scaleInterpretations[value] || '') : '';
+
+                          return (
+                            <div key={scale} className="mb-2">
+                              <strong>{label}</strong>
+                              <p>- {interpretation}</p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* Workplace Skills Survey (WSS) */}
+            {selectedTest.wss_results && (
+              <>
+                <h5 className="mb-3">Workplace Skills Survey (WSS)</h5>
+                <div className="card mb-4">
+                  <div className="card-body">
+                    <div className="table-responsive">
+                      <table className="table table-bordered">
+                        <thead className="table-light">
+                          <tr>
+                            <th>Workplace Skill</th>
+                            <th>Rating</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {Object.entries(selectedTest.wss_results)
+                            .filter(([skill]) => skill !== 'summary_type' && skill !== 'summary')
+                            .map(([skill, value]) => {
+                              const label = skill
+                                .split('_')
+                                .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+                                .join(' ');
+                              
+                              return (
+                                <tr key={skill}>
+                                  <td>{label}</td>
+                                  <td>
+                                    <div className="dropdown-display">
+                                      <select className="form-select form-select-sm" disabled style={{
+                                        background: 'white',
+                                        border: '1px solid #dee2e6',
+                                        borderRadius: '0.375rem',
+                                        padding: '0.375rem 0.75rem',
+                                        fontSize: '0.875rem',
+                                        appearance: 'none',
+                                        backgroundImage: 'url("data:image/svg+xml,%3csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 16 16\'%3e%3cpath fill=\'none\' stroke=\'%23343a40\' stroke-linecap=\'round\' stroke-linejoin=\'round\' stroke-width=\'2\' d=\'m1 6 7 7 7-7\'/%3e%3c/svg%3e")',
+                                        backgroundRepeat: 'no-repeat',
+                                        backgroundPosition: 'right 0.75rem center',
+                                        backgroundSize: '16px 12px'
+                                      }}>
+                                        <option value={value} selected>{value}</option>
+                                      </select>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          
+                          {selectedTest.wss_results.summary_type && (
+                            <tr className="table-info">
+                              <td><strong>Summary</strong></td>
+                              <td>
+                                <div className="dropdown-display">
+                                  <select className="form-select form-select-sm" disabled style={{
+                                    background: 'white',
+                                    border: '1px solid #dee2e6',
+                                    borderRadius: '0.375rem',
+                                    padding: '0.375rem 0.75rem',
+                                    fontSize: '0.875rem',
+                                    appearance: 'none',
+                                    backgroundImage: 'url("data:image/svg+xml,%3csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 16 16\'%3e%3cpath fill=\'none\' stroke=\'%23343a40\' stroke-linecap=\'round\' stroke-linejoin=\'round\' stroke-width=\'2\' d=\'m1 6 7 7 7-7\'/%3e%3c/svg%3e")',
+                                    backgroundRepeat: 'no-repeat',
+                                    backgroundPosition: 'right 0.75rem center',
+                                    backgroundSize: '16px 12px'
+                                  }}>
+                                    <option value={selectedTest.wss_results.summary_type} selected>{selectedTest.wss_results.summary_type}</option>
+                                  </select>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                    
+                    {selectedTest.wss_results.summary && (
+                      <div className="mt-4">
+                        <div className="row">
+                          <div className="col-md-12">
+                            <div className="card" style={{ backgroundColor: '#e3f2fd' }}>
+                              <div className="card-body">
+                                <div className="row">
+                                  <div className="col-md-12">
+                                    <label className="form-label fw-bold">Interpretation:</label>
+                                    <textarea 
+                                      className="form-control" 
+                                      rows="4" 
+                                      disabled
+                                      style={{
+                                        border: '1px solid #90caf9',
+                                        borderRadius: '0.375rem',
+                                        backgroundColor: '#f8f9fa'
+                                      }}
+                                      value={selectedTest.wss_results.summary}
+                                    ></textarea>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         );
         
@@ -1183,7 +1509,7 @@ const Reports = ({ user, userRole }) => {
                         </div>
                       </div>
                     ) : (
-                      <p>{selectedTest.progress_old || selectedTest.progress || 'No progress recorded'}</p>
+                      <p>{selectedTest.progress_old || (typeof selectedTest.progress === 'string' ? selectedTest.progress : 'No progress recorded') || 'No progress recorded'}</p>
                     )}
                   </div>
                 </div>
@@ -1286,7 +1612,7 @@ const Reports = ({ user, userRole }) => {
                         </div>
                       </div>
                     ) : (
-                      <p>{selectedTest.progress_tracking || 'No progress tracking recorded'}</p>
+                      <p>{typeof selectedTest.progress_tracking === 'string' ? selectedTest.progress_tracking : 'No progress tracking recorded'}</p>
                     )}
                   </div>
                 </div>
@@ -1315,7 +1641,7 @@ const Reports = ({ user, userRole }) => {
 
       <div className="row mb-4">
         <div className="col-md-3">
-          <div className="card bg-primary text-white">
+          <div className="card reports-total-tests-card text-white">
             <div className="card-body">
               <h5 className="card-title">Total Tests</h5>
               <h2 className="card-text">{stats.totalTests}</h2>

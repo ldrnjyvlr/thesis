@@ -18,9 +18,13 @@ import {
   FaCheckCircle,
   FaHourglassHalf,
   FaEye,
-  FaLock
+  FaLock,
+  FaFlask,
+  FaHandsHelping,
+  FaStethoscope
 } from 'react-icons/fa';
 import { Link, useNavigate } from 'react-router-dom';
+import '../styles/PsychometricianDashboard.css';
 
 const Dashboard = ({ userRole, user }) => {
   const navigate = useNavigate();
@@ -56,6 +60,7 @@ const Dashboard = ({ userRole, user }) => {
   });
 
   const [recentPatients, setRecentPatients] = useState([]);
+  const [recentActivities, setRecentActivities] = useState([]);
   const [systemMetrics, setSystemMetrics] = useState({
     totalTests: 0,
     testsThisWeek: 0,
@@ -81,6 +86,7 @@ const Dashboard = ({ userRole, user }) => {
   const [patientLoading, setPatientLoading] = useState(true);
   const [patientError, setPatientError] = useState(null);
   const [profileCreationInProgress, setProfileCreationInProgress] = useState(false);
+  const [activeTab, setActiveTab] = useState('weekly'); // Tab state for psychometrician dashboard
 
   // Keep all original useEffect and data fetching functions
   useEffect(() => {
@@ -95,6 +101,9 @@ const Dashboard = ({ userRole, user }) => {
       fetchStats();
       fetchEnhancedStats();
       fetchRecentPatients();
+      if (userRole === 'psychometrician') {
+        fetchRecentActivities();
+      }
     }
   }, [userRole, user]);
 
@@ -344,6 +353,168 @@ const Dashboard = ({ userRole, user }) => {
     }
   };
 
+  const fetchRecentActivities = async () => {
+    try {
+      const activities = [];
+      const limit = 10;
+
+      // Helper function to get patient name
+      const getPatientName = async (patientId) => {
+        if (!patientId) return 'Unknown Patient';
+        try {
+          const { data, error } = await supabase
+            .from('personal_info')
+            .select('name')
+            .eq('id', patientId)
+            .single();
+          return error ? 'Unknown Patient' : (data?.name || 'Unknown Patient');
+        } catch {
+          return 'Unknown Patient';
+        }
+      };
+
+      // Fetch recent psychological tests
+      try {
+        const { data: psychTests } = await supabase
+          .from('psychological_tests')
+          .select('id, patient_id, created_at')
+          .order('created_at', { ascending: false })
+          .limit(limit);
+
+        if (psychTests && psychTests.length > 0) {
+          for (const test of psychTests) {
+            const patientName = await getPatientName(test.patient_id);
+            activities.push({
+              id: test.id,
+              type: 'test',
+              testType: 'Psychological',
+              patientId: test.patient_id,
+              patientName: patientName,
+              timestamp: test.created_at,
+              icon: FaBrain,
+              color: '#FFB894'
+            });
+          }
+        }
+      } catch (error) {
+        console.error('Error fetching psychological tests:', error);
+      }
+
+      // Fetch recent neuropsychiatric tests
+      try {
+        const { data: neuroPsychTests } = await supabase
+          .from('neuropsychiatric_tests')
+          .select('id, patient_id, created_at')
+          .order('created_at', { ascending: false })
+          .limit(limit);
+
+        if (neuroPsychTests && neuroPsychTests.length > 0) {
+          for (const test of neuroPsychTests) {
+            const patientName = await getPatientName(test.patient_id);
+            activities.push({
+              id: test.id,
+              type: 'test',
+              testType: 'Neuropsychiatric',
+              patientId: test.patient_id,
+              patientName: patientName,
+              timestamp: test.created_at,
+              icon: FaHeartbeat,
+              color: '#FFC4A3'
+            });
+          }
+        }
+      } catch (error) {
+        console.error('Error fetching neuropsychiatric tests:', error);
+      }
+
+      // Fetch recent neuropsychological tests
+      try {
+        const { data: neuroPsychoTests } = await supabase
+          .from('neuropsychological_tests')
+          .select('id, patient_id, created_at')
+          .order('created_at', { ascending: false })
+          .limit(limit);
+
+        if (neuroPsychoTests && neuroPsychoTests.length > 0) {
+          for (const test of neuroPsychoTests) {
+            const patientName = await getPatientName(test.patient_id);
+            activities.push({
+              id: test.id,
+              type: 'test',
+              testType: 'Neuropsychological',
+              patientId: test.patient_id,
+              patientName: patientName,
+              timestamp: test.created_at,
+              icon: FaFlask,
+              color: '#ffab7a'
+            });
+          }
+        }
+      } catch (error) {
+        console.error('Error fetching neuropsychological tests:', error);
+      }
+
+      // Fetch recent therapy sessions
+      try {
+        const { data: therapySessions } = await supabase
+          .from('psychotherapy_sessions')
+          .select('id, patient_id, created_at')
+          .order('created_at', { ascending: false })
+          .limit(limit);
+
+        if (therapySessions && therapySessions.length > 0) {
+          for (const session of therapySessions) {
+            const patientName = await getPatientName(session.patient_id);
+            activities.push({
+              id: session.id,
+              type: 'session',
+              testType: 'Therapy Session',
+              patientId: session.patient_id,
+              patientName: patientName,
+              timestamp: session.created_at,
+              icon: FaHandsHelping,
+              color: '#bd7880'
+            });
+          }
+        }
+      } catch (error) {
+        console.error('Error fetching therapy sessions:', error);
+      }
+
+      // Fetch recent patient registrations
+      try {
+        const { data: newPatients } = await supabase
+          .from('personal_info')
+          .select('id, name, created_at')
+          .order('created_at', { ascending: false })
+          .limit(limit);
+
+        if (newPatients && newPatients.length > 0) {
+          newPatients.forEach(patient => {
+            activities.push({
+              id: patient.id,
+              type: 'registration',
+              testType: 'Patient Registration',
+              patientId: patient.id,
+              patientName: patient.name,
+              timestamp: patient.created_at,
+              icon: FaUser,
+              color: '#718096'
+            });
+          });
+        }
+      } catch (error) {
+        console.error('Error fetching patient registrations:', error);
+      }
+
+      // Sort by timestamp and limit to most recent
+      activities.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+      setRecentActivities(activities.slice(0, 15));
+    } catch (error) {
+      console.error('Error fetching recent activities:', error);
+    }
+  };
+
   // Keep all patient functions but modify data display
   const createPatientProfile = async () => {
     if (!user || profileCreationInProgress) return;
@@ -376,7 +547,7 @@ const Dashboard = ({ userRole, user }) => {
             updated_at: new Date().toISOString()
           }
         ])
-        .select();
+        .select('*, reference_number');
       
       if (!insertError && newProfile && newProfile.length > 0) {
         // Log audit event for patient profile creation
@@ -470,6 +641,7 @@ const Dashboard = ({ userRole, user }) => {
     navigate('/profile/edit');
   };
 
+
   // Updated patient dashboard without test results viewing
   const renderPatientDashboard = () => {
     if (patientLoading) {
@@ -513,6 +685,12 @@ const Dashboard = ({ userRole, user }) => {
                       <div className="patient-basic-info">
                         <h2 className="patient-name">{patientInfo.name}</h2>
                         <p className="patient-role">Patient</p>
+                        {patientInfo.reference_number && (
+                          <div className="patient-reference">
+                            <span className="reference-label">Reference Number:</span>
+                            <span className="reference-number">{patientInfo.reference_number}</span>
+                          </div>
+                        )}
                         <div className="patient-status">
                           <span className="status-badge active">Active</span>
                         </div>
@@ -529,108 +707,110 @@ const Dashboard = ({ userRole, user }) => {
               </div>
             </div>
 
-            {/* Personal Information Cards */}
+            {/* Personal Information Card - Combined */}
             <div className="row mb-4">
-              {/* Basic Information */}
-              <div className="col-lg-4 col-md-6 mb-4">
-                <div className="info-card basic-info-card">
+              <div className="col-12">
+                <div className="info-card combined-info-card">
                   <div className="card-header">
                     <h5 className="card-title">
                       <FaUser className="me-2" />
-                      Basic Information
+                      Personal Information
                     </h5>
                   </div>
                   <div className="card-body">
-                    <div className="info-item">
-                      <span className="info-label">Age</span>
-                      <span className="info-value">{patientInfo.age || 'Not set'}</span>
-                    </div>
-                    <div className="info-item">
-                      <span className="info-label">Sex</span>
-                      <span className="info-value">{patientInfo.sex || 'Not set'}</span>
-                    </div>
-                    <div className="info-item">
-                      <span className="info-label">Civil Status</span>
-                      <span className="info-value">{patientInfo.civil_status || 'Not set'}</span>
-                    </div>
-                    <div className="info-item">
-                      <span className="info-label">Date of Birth</span>
-                      <span className="info-value">
-                        {patientInfo.date_of_birth ? 
-                          new Date(patientInfo.date_of_birth).toLocaleDateString() : 
-                          'Not set'
-                        }
-                      </span>
-                    </div>
-                    <div className="info-item">
-                      <span className="info-label">Address</span>
-                      <span className="info-value">
-                        {patientInfo.address || 'Not specified'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
+                    <div className="row">
+                      {/* Basic Information Section */}
+                      <div className="col-lg-4 col-md-6 mb-4 mb-md-0">
+                        <div className="info-section">
+                          <h6 className="info-section-title">
+                            <FaUser className="me-2" />
+                            Basic Information
+                          </h6>
+                          <div className="info-item">
+                            <span className="info-label">Age</span>
+                            <span className="info-value">{patientInfo.age || 'Not set'}</span>
+                          </div>
+                          <div className="info-item">
+                            <span className="info-label">Sex</span>
+                            <span className="info-value">{patientInfo.sex || 'Not set'}</span>
+                          </div>
+                          <div className="info-item">
+                            <span className="info-label">Civil Status</span>
+                            <span className="info-value">{patientInfo.civil_status || 'Not set'}</span>
+                          </div>
+                          <div className="info-item">
+                            <span className="info-label">Date of Birth</span>
+                            <span className="info-value">
+                              {patientInfo.date_of_birth ? 
+                                new Date(patientInfo.date_of_birth).toLocaleDateString() : 
+                                'Not set'
+                              }
+                            </span>
+                          </div>
+                          <div className="info-item">
+                            <span className="info-label">Address</span>
+                            <span className="info-value">
+                              {patientInfo.address || 'Not specified'}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
 
-              {/* Contact & Professional Info */}
-              <div className="col-lg-4 col-md-6 mb-4">
-                <div className="info-card contact-info-card">
-                  <div className="card-header">
-                    <h5 className="card-title">
-                      <FaComment className="me-2" />
-                      Contact & Professional
-                    </h5>
-                  </div>
-                  <div className="card-body">
-                    <div className="info-item">
-                      <span className="info-label">Email</span>
-                      <span className="info-value">{user.email}</span>
-                    </div>
-                    <div className="info-item">
-                      <span className="info-label">Occupation</span>
-                      <span className="info-value">{patientInfo.occupation || 'Not specified'}</span>
-                    </div>
-                    <div className="info-item">
-                      <span className="info-label">Education</span>
-                      <span className="info-value">{patientInfo.educational_attainment || 'Not specified'}</span>
-                    </div>
-                    <div className="info-item">
-                      <span className="info-label">Nationality</span>
-                      <span className="info-value">{patientInfo.nationality || 'Not specified'}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
+                      {/* Contact & Professional Section */}
+                      <div className="col-lg-4 col-md-6 mb-4 mb-md-0">
+                        <div className="info-section">
+                          <h6 className="info-section-title">
+                            <FaComment className="me-2" />
+                            Contact & Professional
+                          </h6>
+                          <div className="info-item">
+                            <span className="info-label">Email</span>
+                            <span className="info-value">{user.email}</span>
+                          </div>
+                          <div className="info-item">
+                            <span className="info-label">Occupation</span>
+                            <span className="info-value">{patientInfo.occupation || 'Not specified'}</span>
+                          </div>
+                          <div className="info-item">
+                            <span className="info-label">Education</span>
+                            <span className="info-value">{patientInfo.educational_attainment || 'Not specified'}</span>
+                          </div>
+                          <div className="info-item">
+                            <span className="info-label">Nationality</span>
+                            <span className="info-value">{patientInfo.nationality || 'Not specified'}</span>
+                          </div>
+                        </div>
+                      </div>
 
-              {/* Location & Background */}
-              <div className="col-lg-4 col-md-6 mb-4">
-                <div className="info-card location-info-card">
-                  <div className="card-header">
-                    <h5 className="card-title">
-                      <FaHeartbeat className="me-2" />
-                      Location & Background
-                    </h5>
-                  </div>
-                  <div className="card-body">
-                    <div className="info-item">
-                      <span className="info-label">Religion</span>
-                      <span className="info-value">{patientInfo.religion || 'Not specified'}</span>
-                    </div>
-                    <div className="info-item">
-                      <span className="info-label">Place of Birth</span>
-                      <span className="info-value">
-                        {patientInfo.place_of_birth || 'Not specified'}
-                      </span>
-                    </div>
-                    <div className="info-item">
-                      <span className="info-label">Purpose of Exam</span>
-                      <span className="info-value">{patientInfo.purpose_of_examination || 'Not specified'}</span>
-                    </div>
-                    <div className="info-item">
-                      <span className="info-label">Last Updated</span>
-                      <span className="info-value">
-                        {new Date(patientInfo.updated_at).toLocaleDateString()}
-                      </span>
+                      {/* Location & Background Section */}
+                      <div className="col-lg-4 col-md-12">
+                        <div className="info-section">
+                          <h6 className="info-section-title">
+                            <FaHeartbeat className="me-2" />
+                            Location & Background
+                          </h6>
+                          <div className="info-item">
+                            <span className="info-label">Religion</span>
+                            <span className="info-value">{patientInfo.religion || 'Not specified'}</span>
+                          </div>
+                          <div className="info-item">
+                            <span className="info-label">Place of Birth</span>
+                            <span className="info-value">
+                              {patientInfo.place_of_birth || 'Not specified'}
+                            </span>
+                          </div>
+                          <div className="info-item">
+                            <span className="info-label">Purpose of Exam</span>
+                            <span className="info-value">{patientInfo.purpose_of_examination || 'Not specified'}</span>
+                          </div>
+                          <div className="info-item">
+                            <span className="info-label">Last Updated</span>
+                            <span className="info-value">
+                              {new Date(patientInfo.updated_at).toLocaleDateString()}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -686,8 +866,437 @@ const Dashboard = ({ userRole, user }) => {
     );
   };
 
+  // Helper function to format time ago
+  const getTimeAgo = (timestamp) => {
+    if (!timestamp) return 'Unknown time';
+    
+    const now = new Date();
+    const time = new Date(timestamp);
+    const diffInSeconds = Math.floor((now - time) / 1000);
+    
+    if (diffInSeconds < 60) return 'Just now';
+    if (diffInSeconds < 3600) return `${Math.floor(diffInSeconds / 60)} minutes ago`;
+    if (diffInSeconds < 86400) return `${Math.floor(diffInSeconds / 3600)} hours ago`;
+    if (diffInSeconds < 604800) return `${Math.floor(diffInSeconds / 86400)} days ago`;
+    
+    return time.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: time.getFullYear() !== now.getFullYear() ? 'numeric' : undefined });
+  };
+
+  // Modern Psychometrician Dashboard
+  const renderPsychometricianDashboard = () => {
+    return (
+      <div className="psychometrician-dashboard">
+        {/* Welcome Header */}
+        <div className="psych-header">
+          <div className="psych-header-content">
+            <h1 className="psych-header-title">
+              Welcome Back, {user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Psychometrician'}
+            </h1>
+            <p className="psych-header-subtitle">
+              {new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+            </p>
+          </div>
+        </div>
+
+        {/* Statistics Cards */}
+        <div className="psych-stats-grid">
+          <div className="psych-stat-card">
+            <div className="psych-stat-card-header">
+              <div className="psych-stat-icon">
+                <FaBrain />
+              </div>
+              <div className={`psych-stat-change ${stats.psychological.change >= 0 ? 'up' : 'down'}`}>
+                {stats.psychological.change >= 0 ? 
+                  <><FaArrowUp />{stats.psychological.change}%</> : 
+                  <><FaArrowDown />{Math.abs(stats.psychological.change)}%</>
+                }
+              </div>
+            </div>
+            <div className="psych-stat-value">{stats.psychological.count}</div>
+            <div className="psych-stat-label">Psychological Tests</div>
+            <div className="psych-stat-subtext">This month (Total: {stats.psychological.total})</div>
+          </div>
+
+          <div className="psych-stat-card">
+            <div className="psych-stat-card-header">
+              <div className="psych-stat-icon">
+                <FaHeartbeat />
+              </div>
+              <div className={`psych-stat-change ${stats.neuropsychiatric.change >= 0 ? 'up' : 'down'}`}>
+                {stats.neuropsychiatric.change >= 0 ? 
+                  <><FaArrowUp />{stats.neuropsychiatric.change}%</> : 
+                  <><FaArrowDown />{Math.abs(stats.neuropsychiatric.change)}%</>
+                }
+              </div>
+            </div>
+            <div className="psych-stat-value">{stats.neuropsychiatric.count}</div>
+            <div className="psych-stat-label">Neuropsychiatric Tests</div>
+            <div className="psych-stat-subtext">This month (Total: {stats.neuropsychiatric.total})</div>
+          </div>
+
+          <div className="psych-stat-card">
+            <div className="psych-stat-card-header">
+              <div className="psych-stat-icon">
+                <FaFlask />
+              </div>
+              <div className={`psych-stat-change ${stats.neuropsychological.change >= 0 ? 'up' : 'down'}`}>
+                {stats.neuropsychological.change >= 0 ? 
+                  <><FaArrowUp />{stats.neuropsychological.change}%</> : 
+                  <><FaArrowDown />{Math.abs(stats.neuropsychological.change)}%</>
+                }
+              </div>
+            </div>
+            <div className="psych-stat-value">{stats.neuropsychological.count}</div>
+            <div className="psych-stat-label">Neuropsychological Tests</div>
+            <div className="psych-stat-subtext">This month (Total: {stats.neuropsychological.total})</div>
+          </div>
+
+          <div className="psych-stat-card">
+            <div className="psych-stat-card-header">
+              <div className="psych-stat-icon">
+                <FaHandsHelping />
+              </div>
+              <div className={`psych-stat-change ${stats.psychotherapy.change >= 0 ? 'up' : 'down'}`}>
+                {stats.psychotherapy.change >= 0 ? 
+                  <><FaArrowUp />{stats.psychotherapy.change}%</> : 
+                  <><FaArrowDown />{Math.abs(stats.psychotherapy.change)}%</>
+                }
+              </div>
+            </div>
+            <div className="psych-stat-value">{stats.psychotherapy.count}</div>
+            <div className="psych-stat-label">Therapy Sessions</div>
+            <div className="psych-stat-subtext">This month (Total: {stats.psychotherapy.total})</div>
+          </div>
+
+          <div className="psych-stat-card">
+            <div className="psych-stat-card-header">
+              <div className="psych-stat-icon">
+                <FaUsers />
+              </div>
+              <div className={`psych-stat-change ${enhancedStats.totalPatientsChange >= 0 ? 'up' : 'down'}`}>
+                {enhancedStats.totalPatientsChange >= 0 ? 
+                  <><FaArrowUp />{enhancedStats.totalPatientsChange}%</> : 
+                  <><FaArrowDown />{Math.abs(enhancedStats.totalPatientsChange)}%</>
+                }
+              </div>
+            </div>
+            <div className="psych-stat-value">{enhancedStats.totalPatients}</div>
+            <div className="psych-stat-label">Total Patients</div>
+            <div className="psych-stat-subtext">Active: {enhancedStats.activePatients}</div>
+          </div>
+
+          <div className="psych-stat-card">
+            <div className="psych-stat-card-header">
+              <div className="psych-stat-icon">
+                <FaChartLine />
+              </div>
+            </div>
+            <div className="psych-stat-value">{enhancedStats.avgTestsPerPatient}</div>
+            <div className="psych-stat-label">Avg Tests/Patient</div>
+            <div className="psych-stat-subtext">System average</div>
+          </div>
+
+          <div className="psych-stat-card">
+            <div className="psych-stat-card-header">
+              <div className="psych-stat-icon">
+                <FaCheckCircle />
+              </div>
+            </div>
+            <div className="psych-stat-value">{enhancedStats.completionRate}%</div>
+            <div className="psych-stat-label">Completion Rate</div>
+            <div className="psych-stat-subtext">Tests completed</div>
+          </div>
+
+          <div className="psych-stat-card">
+            <div className="psych-stat-card-header">
+              <div className="psych-stat-icon">
+                <FaExclamationTriangle />
+              </div>
+            </div>
+            <div className="psych-stat-value">{enhancedStats.riskAlerts}</div>
+            <div className="psych-stat-label">Risk Alerts</div>
+            <div className="psych-stat-subtext">Pending: {enhancedStats.pendingReports}</div>
+          </div>
+        </div>
+
+        {/* Charts Section */}
+        <div className="psych-chart-section">
+          <div className="psych-chart-card">
+            <div className="psych-chart-header">
+              <h2 className="psych-chart-title">
+                <FaChartLine />
+                Analytics & Insights
+              </h2>
+            </div>
+            
+            <div className="psych-tabs">
+              <button
+                className={`psych-tab-button ${activeTab === 'weekly' ? 'active' : ''}`}
+                onClick={() => setActiveTab('weekly')}
+              >
+                <FaChartLine />
+                Weekly Activity
+              </button>
+              <button
+                className={`psych-tab-button ${activeTab === 'tests' ? 'active' : ''}`}
+                onClick={() => setActiveTab('tests')}
+              >
+                <FaBrain />
+                Test Statistics
+              </button>
+              <button
+                className={`psych-tab-button ${activeTab === 'performance' ? 'active' : ''}`}
+                onClick={() => setActiveTab('performance')}
+              >
+                <FaTrophy />
+                Performance
+              </button>
+            </div>
+
+            <div className="tab-content">
+              {/* Weekly Activity Tab */}
+              {activeTab === 'weekly' && (
+                <div className="tab-pane fade show active">
+                  <div className="psych-activity-chart">
+                    {enhancedStats.weeklyActivity.map((day, index) => {
+                      const maxCount = Math.max(...enhancedStats.weeklyActivity.map(d => d.count), 1);
+                      const height = Math.max(20, (day.count / maxCount) * 100);
+                      return (
+                        <div key={index} className="psych-activity-bar-wrapper">
+                          <div className="psych-activity-bar-container">
+                            <div 
+                              className="psych-activity-bar"
+                              style={{ height: `${height}%` }}
+                            ></div>
+                            <div className="psych-activity-value">{day.count}</div>
+                          </div>
+                          <div className="psych-activity-label">{day.day}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Test Statistics Tab */}
+              {activeTab === 'tests' && (
+                <div className="tab-pane fade show active">
+                  <div className="row">
+                    <div className="col-md-6 mb-4">
+                      <h6 className="mb-4" style={{ color: 'var(--psych-text-dark)', fontWeight: 600 }}>Test Distribution</h6>
+                      <div className="psych-progress-item">
+                        <div className="psych-progress-header">
+                          <div className="psych-progress-label">
+                            <div className="psych-progress-dot"></div>
+                            <span>Psychological</span>
+                          </div>
+                          <div className="psych-progress-value">{stats.psychological.total}</div>
+                        </div>
+                        <div className="psych-progress-bar">
+                          <div 
+                            className="psych-progress-fill"
+                            style={{ 
+                              width: `${(stats.psychological.total / (stats.psychological.total + stats.neuropsychiatric.total + stats.neuropsychological.total || 1)) * 100}%`
+                            }}
+                          ></div>
+                        </div>
+                      </div>
+                      
+                      <div className="psych-progress-item">
+                        <div className="psych-progress-header">
+                          <div className="psych-progress-label">
+                            <div className="psych-progress-dot"></div>
+                            <span>Neuropsychiatric</span>
+                          </div>
+                          <div className="psych-progress-value">{stats.neuropsychiatric.total}</div>
+                        </div>
+                        <div className="psych-progress-bar">
+                          <div 
+                            className="psych-progress-fill"
+                            style={{ 
+                              width: `${(stats.neuropsychiatric.total / (stats.psychological.total + stats.neuropsychiatric.total + stats.neuropsychological.total || 1)) * 100}%`
+                            }}
+                          ></div>
+                        </div>
+                      </div>
+                      
+                      <div className="psych-progress-item">
+                        <div className="psych-progress-header">
+                          <div className="psych-progress-label">
+                            <div className="psych-progress-dot"></div>
+                            <span>Neuropsychological</span>
+                          </div>
+                          <div className="psych-progress-value">{stats.neuropsychological.total}</div>
+                        </div>
+                        <div className="psych-progress-bar">
+                          <div 
+                            className="psych-progress-fill"
+                            style={{ 
+                              width: `${(stats.neuropsychological.total / (stats.psychological.total + stats.neuropsychiatric.total + stats.neuropsychological.total || 1)) * 100}%`
+                            }}
+                          ></div>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="col-md-6 mb-4">
+                      <h6 className="mb-4" style={{ color: 'var(--psych-text-dark)', fontWeight: 600 }}>Monthly Trends</h6>
+                      <div className="psych-progress-item">
+                        <div className="psych-progress-header">
+                          <span>This Month</span>
+                          <div className="psych-progress-value">
+                            {stats.psychological.count + stats.neuropsychiatric.count + stats.neuropsychological.count}
+                          </div>
+                        </div>
+                        <div className="psych-progress-bar">
+                          <div 
+                            className="psych-progress-fill"
+                            style={{ 
+                              width: `${((stats.psychological.count + stats.neuropsychiatric.count + stats.neuropsychological.count) / Math.max(stats.psychological.total + stats.neuropsychiatric.total + stats.neuropsychological.total, 1)) * 100}%`
+                            }}
+                          ></div>
+                        </div>
+                      </div>
+                      <div className="psych-progress-item">
+                        <div className="psych-progress-header">
+                          <span>Total Tests</span>
+                          <div className="psych-progress-value">
+                            {stats.psychological.total + stats.neuropsychiatric.total + stats.neuropsychological.total}
+                          </div>
+                        </div>
+                        <div className="psych-progress-bar">
+                          <div 
+                            className="psych-progress-fill"
+                            style={{ width: '100%' }}
+                          ></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Performance Metrics Tab */}
+              {activeTab === 'performance' && (
+                <div className="tab-pane fade show active">
+                  <div className="row">
+                    <div className="col-md-6 mb-4">
+                      <h6 className="mb-4" style={{ color: 'var(--psych-text-dark)', fontWeight: 600 }}>Completion Rate</h6>
+                      <div className="psych-completion-circle" style={{ '--completion-percent': `${enhancedStats.completionRate}%` }}>
+                        <div className="psych-completion-inner">
+                          <div className="psych-completion-value">{enhancedStats.completionRate}%</div>
+                          <div className="psych-completion-label">Complete</div>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="col-md-6 mb-4">
+                      <h6 className="mb-4" style={{ color: 'var(--psych-text-dark)', fontWeight: 600 }}>Key Metrics</h6>
+                      <div className="psych-metrics-list">
+                        <div className="psych-metric-item">
+                          <span className="psych-metric-label">Avg Tests/Patient</span>
+                          <span className="psych-metric-value">{enhancedStats.avgTestsPerPatient}</span>
+                        </div>
+                        <div className="psych-metric-item">
+                          <span className="psych-metric-label">Active Patients</span>
+                          <span className="psych-metric-value">{enhancedStats.activePatients}</span>
+                        </div>
+                        <div className="psych-metric-item">
+                          <span className="psych-metric-label">Risk Alerts</span>
+                          <span className="psych-metric-value" style={{ color: '#c53030' }}>{enhancedStats.riskAlerts}</span>
+                        </div>
+                        <div className="psych-metric-item">
+                          <span className="psych-metric-label">Pending Reports</span>
+                          <span className="psych-metric-value" style={{ color: '#ed8936' }}>{enhancedStats.pendingReports}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Quick Actions */}
+        <div className="psych-actions-section">
+          <div className="psych-actions-card">
+            <div className="psych-chart-header">
+              <h2 className="psych-chart-title">
+                <FaTrophy />
+                Quick Actions
+              </h2>
+            </div>
+            <div className="psych-actions-grid">
+              <Link to="/psychological" className="psych-action-button">
+                <FaBrain />
+                New Psychological Test
+              </Link>
+              <Link to="/neuropsychiatric" className="psych-action-button">
+                <FaHeartbeat />
+                New Neuropsychiatric Test
+              </Link>
+              <Link to="/neuropsychological" className="psych-action-button">
+                <FaFlask />
+                New Neuropsychological Test
+              </Link>
+              <Link to="/psychotherapy" className="psych-action-button">
+                <FaHandsHelping />
+                New Therapy Session
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        {/* Recent Activity Section */}
+        <div className="psych-actions-section">
+          <div className="psych-actions-card">
+            <div className="psych-chart-header">
+              <h2 className="psych-chart-title">
+                <FaClock />
+                Recent Activity
+              </h2>
+            </div>
+            <div className="recent-activities-list">
+              {recentActivities.length > 0 ? (
+                recentActivities.map((activity, index) => {
+                  const IconComponent = activity.icon;
+                  const timeAgo = getTimeAgo(activity.timestamp);
+                  
+                  return (
+                    <div key={`${activity.type}-${activity.id}-${index}`} className="recent-activity-item">
+                      <div className="activity-icon-wrapper" style={{ backgroundColor: `${activity.color}20`, borderColor: activity.color }}>
+                        <IconComponent style={{ color: activity.color }} />
+                      </div>
+                      <div className="activity-content">
+                        <div className="activity-title">
+                          <strong>{activity.testType}</strong>
+                          {activity.patientName && (
+                            <span className="activity-patient"> - {activity.patientName}</span>
+                          )}
+                        </div>
+                        <div className="activity-time">{timeAgo}</div>
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="no-activities">
+                  <p>No recent activities to display</p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   // Keep all other render functions unchanged
   const renderStaffDashboard = () => {
+    // Use modern dashboard for psychometricians
+    if (userRole === 'psychometrician') {
+      return renderPsychometricianDashboard();
+    }
+    
     return (
       <div className="staff-dashboard">
         {/* Main Statistics Row */}
@@ -737,7 +1346,7 @@ const Dashboard = ({ userRole, user }) => {
               <div className="card-header-gradient"></div>
               <div className="d-flex justify-content-between align-items-center mb-3">
                 <div className="icon rounded-circle d-flex align-items-center justify-content-center modern-icon">
-                  <FaBrain className="text-white" />
+                  <FaFlask className="text-white" />
                 </div>
                 <div className={`change ${stats.neuropsychological.change >= 0 ? 'up' : 'down'}`}>
                   {stats.neuropsychological.change >= 0 ? 
@@ -757,7 +1366,7 @@ const Dashboard = ({ userRole, user }) => {
               <div className="card-header-gradient"></div>
               <div className="d-flex justify-content-between align-items-center mb-3">
                 <div className="icon rounded-circle d-flex align-items-center justify-content-center modern-icon">
-                  <FaComment className="text-white" />
+                  <FaHandsHelping className="text-white" />
                 </div>
                 <div className={`change ${stats.psychotherapy.change >= 0 ? 'up' : 'down'}`}>
                   {stats.psychotherapy.change >= 0 ? 
@@ -838,45 +1447,265 @@ const Dashboard = ({ userRole, user }) => {
           </div>
         </div>
 
-        {/* Weekly Activity Chart */}
+        {/* Graphs in Tabs */}
         <div className="row mb-4">
-          <div className="col-md-6">
+          <div className="col-md-12">
             <div className="card modern-chart-card">
               <div className="card-header modern-card-header">
-                <h6 className="mb-0 modern-card-title">
-                  <FaChartLine className="me-2" />
-                  Weekly Activity
-                </h6>
+                <ul className="nav nav-tabs card-header-tabs modern-tabs" role="tablist">
+                  <li className="nav-item" role="presentation">
+                    <button
+                      className={`nav-link ${activeTab === 'weekly' ? 'active' : ''}`}
+                      onClick={() => setActiveTab('weekly')}
+                      type="button"
+                    >
+                      <FaChartLine className="me-2" />
+                      Weekly Activity
+                    </button>
+                  </li>
+                  <li className="nav-item" role="presentation">
+                    <button
+                      className={`nav-link ${activeTab === 'tests' ? 'active' : ''}`}
+                      onClick={() => setActiveTab('tests')}
+                      type="button"
+                    >
+                      <FaBrain className="me-2" />
+                      Test Statistics
+                    </button>
+                  </li>
+                  <li className="nav-item" role="presentation">
+                    <button
+                      className={`nav-link ${activeTab === 'performance' ? 'active' : ''}`}
+                      onClick={() => setActiveTab('performance')}
+                      type="button"
+                    >
+                      <FaTrophy className="me-2" />
+                      Performance Metrics
+                    </button>
+                  </li>
+                </ul>
               </div>
               <div className="card-body">
-                <div className="activity-chart-container">
-                  <div className="d-flex justify-content-between align-items-end activity-bars" style={{ height: '120px' }}>
-                    {enhancedStats.weeklyActivity.map((day, index) => {
-                      const maxCount = Math.max(...enhancedStats.weeklyActivity.map(d => d.count), 1);
-                      const height = Math.max(15, (day.count / maxCount) * 90);
-                      return (
-                        <div key={index} className="text-center activity-bar-item">
-                          <div className="activity-bar-wrapper">
-                            <div 
-                              className="activity-bar"
-                              style={{ 
-                                height: `${height}px`,
-                                animationDelay: `${index * 0.1}s`
-                              }}
-                            ></div>
-                            <div className="activity-bar-value">{day.count}</div>
-                          </div>
-                          <small className="activity-day-label">{day.day}</small>
+                <div className="tab-content">
+                  {/* Weekly Activity Tab */}
+                  {activeTab === 'weekly' && (
+                    <div className="tab-pane fade show active">
+                      <div className="activity-chart-container">
+                        <div className="d-flex justify-content-between align-items-end activity-bars" style={{ height: '200px' }}>
+                          {enhancedStats.weeklyActivity.map((day, index) => {
+                            const maxCount = Math.max(...enhancedStats.weeklyActivity.map(d => d.count), 1);
+                            const height = Math.max(20, (day.count / maxCount) * 160);
+                            return (
+                              <div key={index} className="text-center activity-bar-item">
+                                <div className="activity-bar-wrapper">
+                                  <div 
+                                    className="activity-bar"
+                                    style={{ 
+                                      height: `${height}px`,
+                                      animationDelay: `${index * 0.1}s`
+                                    }}
+                                  ></div>
+                                  <div className="activity-bar-value">{day.count}</div>
+                                </div>
+                                <small className="activity-day-label">{day.day}</small>
+                              </div>
+                            );
+                          })}
                         </div>
-                      );
-                    })}
-                  </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Test Statistics Tab */}
+                  {activeTab === 'tests' && (
+                    <div className="tab-pane fade show active">
+                      <div className="row">
+                        <div className="col-md-6 mb-4">
+                          <h6 className="mb-3">Test Distribution</h6>
+                          <div className="test-distribution-chart">
+                            <div className="d-flex justify-content-between align-items-center mb-3">
+                              <div className="d-flex align-items-center">
+                                <div className="chart-legend-color" style={{ backgroundColor: '#FFB894' }}></div>
+                                <span className="ms-2">Psychological</span>
+                              </div>
+                              <strong>{stats.psychological.total}</strong>
+                            </div>
+                            <div className="progress mb-3" style={{ height: '30px' }}>
+                              <div 
+                                className="progress-bar" 
+                                role="progressbar" 
+                                style={{ 
+                                  width: `${(stats.psychological.total / (stats.psychological.total + stats.neuropsychiatric.total + stats.neuropsychological.total || 1)) * 100}%`,
+                                  backgroundColor: '#FFB894'
+                                }}
+                              ></div>
+                            </div>
+                            
+                            <div className="d-flex justify-content-between align-items-center mb-3">
+                              <div className="d-flex align-items-center">
+                                <div className="chart-legend-color" style={{ backgroundColor: '#FFC4A3' }}></div>
+                                <span className="ms-2">Neuropsychiatric</span>
+                              </div>
+                              <strong>{stats.neuropsychiatric.total}</strong>
+                            </div>
+                            <div className="progress mb-3" style={{ height: '30px' }}>
+                              <div 
+                                className="progress-bar" 
+                                role="progressbar" 
+                                style={{ 
+                                  width: `${(stats.neuropsychiatric.total / (stats.psychological.total + stats.neuropsychiatric.total + stats.neuropsychological.total || 1)) * 100}%`,
+                                  backgroundColor: '#FFC4A3'
+                                }}
+                              ></div>
+                            </div>
+                            
+                            <div className="d-flex justify-content-between align-items-center mb-3">
+                              <div className="d-flex align-items-center">
+                                <div className="chart-legend-color" style={{ backgroundColor: '#ffab7a' }}></div>
+                                <span className="ms-2">Neuropsychological</span>
+                              </div>
+                              <strong>{stats.neuropsychological.total}</strong>
+                            </div>
+                            <div className="progress mb-3" style={{ height: '30px' }}>
+                              <div 
+                                className="progress-bar" 
+                                role="progressbar" 
+                                style={{ 
+                                  width: `${(stats.neuropsychological.total / (stats.psychological.total + stats.neuropsychiatric.total + stats.neuropsychological.total || 1)) * 100}%`,
+                                  backgroundColor: '#ffab7a'
+                                }}
+                              ></div>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="col-md-6 mb-4">
+                          <h6 className="mb-3">Monthly Trends</h6>
+                          <div className="monthly-trends-chart">
+                            <div className="trend-item mb-3">
+                              <div className="d-flex justify-content-between mb-2">
+                                <span>This Month</span>
+                                <span className="fw-bold">
+                                  {stats.psychological.count + stats.neuropsychiatric.count + stats.neuropsychological.count}
+                                </span>
+                              </div>
+                              <div className="progress" style={{ height: '20px' }}>
+                                <div 
+                                  className="progress-bar bg-success" 
+                                  role="progressbar" 
+                                  style={{ 
+                                    width: `${((stats.psychological.count + stats.neuropsychiatric.count + stats.neuropsychological.count) / Math.max(stats.psychological.total + stats.neuropsychiatric.total + stats.neuropsychological.total, 1)) * 100}%`
+                                  }}
+                                ></div>
+                              </div>
+                            </div>
+                            <div className="trend-item">
+                              <div className="d-flex justify-content-between mb-2">
+                                <span>Total Tests</span>
+                                <span className="fw-bold">
+                                  {stats.psychological.total + stats.neuropsychiatric.total + stats.neuropsychological.total}
+                                </span>
+                              </div>
+                              <div className="progress" style={{ height: '20px' }}>
+                                <div 
+                                  className="progress-bar bg-info" 
+                                  role="progressbar" 
+                                  style={{ width: '100%' }}
+                                ></div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Performance Metrics Tab */}
+                  {activeTab === 'performance' && (
+                    <div className="tab-pane fade show active">
+                      <div className="row">
+                        <div className="col-md-6 mb-4">
+                          <h6 className="mb-3">Completion Rate</h6>
+                          <div className="completion-chart">
+                            <div className="text-center mb-3">
+                              <div className="completion-circle" style={{
+                                width: '150px',
+                                height: '150px',
+                                borderRadius: '50%',
+                                background: `conic-gradient(#FFB894 0% ${enhancedStats.completionRate}%, #e2e8f0 ${enhancedStats.completionRate}% 100%)`,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                margin: '0 auto',
+                                position: 'relative'
+                              }}>
+                                <div style={{
+                                  width: '120px',
+                                  height: '120px',
+                                  borderRadius: '50%',
+                                  background: 'white',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  flexDirection: 'column'
+                                }}>
+                                  <span style={{ fontSize: '2rem', fontWeight: 'bold', color: '#FFB894' }}>
+                                    {enhancedStats.completionRate}%
+                                  </span>
+                                  <small style={{ color: '#718096' }}>Complete</small>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="col-md-6 mb-4">
+                          <h6 className="mb-3">Key Metrics</h6>
+                          <div className="metrics-list">
+                            <div className="metric-item mb-3 p-3" style={{ background: '#f8f9fc', borderRadius: '0.5rem' }}>
+                              <div className="d-flex justify-content-between align-items-center">
+                                <span>Avg Tests/Patient</span>
+                                <strong style={{ color: '#FFB894', fontSize: '1.5rem' }}>
+                                  {enhancedStats.avgTestsPerPatient}
+                                </strong>
+                              </div>
+                            </div>
+                            <div className="metric-item mb-3 p-3" style={{ background: '#f8f9fc', borderRadius: '0.5rem' }}>
+                              <div className="d-flex justify-content-between align-items-center">
+                                <span>Active Patients</span>
+                                <strong style={{ color: '#FFB894', fontSize: '1.5rem' }}>
+                                  {enhancedStats.activePatients}
+                                </strong>
+                              </div>
+                            </div>
+                            <div className="metric-item mb-3 p-3" style={{ background: '#f8f9fc', borderRadius: '0.5rem' }}>
+                              <div className="d-flex justify-content-between align-items-center">
+                                <span>Risk Alerts</span>
+                                <strong style={{ color: '#f56565', fontSize: '1.5rem' }}>
+                                  {enhancedStats.riskAlerts}
+                                </strong>
+                              </div>
+                            </div>
+                            <div className="metric-item p-3" style={{ background: '#f8f9fc', borderRadius: '0.5rem' }}>
+                              <div className="d-flex justify-content-between align-items-center">
+                                <span>Pending Reports</span>
+                                <strong style={{ color: '#ed8936', fontSize: '1.5rem' }}>
+                                  {enhancedStats.pendingReports}
+                                </strong>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
           </div>
-          
-          <div className="col-md-6">
+        </div>
+
+        {/* Quick Actions */}
+        <div className="row mb-4">
+          <div className="col-md-12">
             <div className="card modern-actions-card">
               <div className="card-header modern-card-header">
                 <h6 className="mb-0 modern-card-title">
@@ -885,23 +1714,31 @@ const Dashboard = ({ userRole, user }) => {
                 </h6>
               </div>
               <div className="card-body">
-                <div className="d-grid gap-3">
-                  <Link to="/psychological" className="btn modern-action-btn psychological-btn">
-                    <FaBrain className="me-2" />
-                    New Psychological Test
-                  </Link>
-                  <Link to="/neuropsychiatric" className="btn modern-action-btn neuropsychiatric-btn">
-                    <FaHeartbeat className="me-2" />
-                    New Neuropsychiatric Test
-                  </Link>
-                  <Link to="/neuropsychological" className="btn modern-action-btn neuropsychological-btn">
-                    <FaBrain className="me-2" />
-                    New Neuropsychological Test
-                  </Link>
-                  <Link to="/psychotherapy" className="btn modern-action-btn therapy-btn">
-                    <FaComment className="me-2" />
-                    New Therapy Session
-                  </Link>
+                <div className="row">
+                  <div className="col-md-3 mb-3">
+                    <Link to="/psychological" className="btn modern-action-btn psychological-btn w-100">
+                      <FaBrain className="me-2" />
+                      New Psychological Test
+                    </Link>
+                  </div>
+                  <div className="col-md-3 mb-3">
+                    <Link to="/neuropsychiatric" className="btn modern-action-btn neuropsychiatric-btn w-100">
+                      <FaHeartbeat className="me-2" />
+                      New Neuropsychiatric Test
+                    </Link>
+                  </div>
+                  <div className="col-md-3 mb-3">
+                    <Link to="/neuropsychological" className="btn modern-action-btn neuropsychological-btn w-100">
+                      <FaFlask className="me-2" />
+                      New Neuropsychological Test
+                    </Link>
+                  </div>
+                  <div className="col-md-3 mb-3">
+                    <Link to="/psychotherapy" className="btn modern-action-btn therapy-btn w-100">
+                      <FaHandsHelping className="me-2" />
+                      New Therapy Session
+                    </Link>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1131,16 +1968,20 @@ const Dashboard = ({ userRole, user }) => {
   // Main dashboard render
   return (
     <div className="dashboard-container">
-      <div className="d-flex justify-content-between align-items-center mb-4">
-        <h1 className="mb-0">Welcome Back, {user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'User'}</h1>
-        <div className="text-end">
-          <p className="text-muted mb-0">Today is {new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
-          <small className="text-muted">Role: {userRole?.charAt(0).toUpperCase() + userRole?.slice(1)}</small>
+      {/* Only show header for non-psychometrician users (psychometricians have their own header) */}
+      {userRole !== 'psychometrician' && (
+        <div className="d-flex justify-content-between align-items-center mb-4">
+          <h1 className="mb-0">Welcome Back, {user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'User'}</h1>
+          <div className="text-end">
+            <p className="text-muted mb-0">Today is {new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
+            <small className="text-muted">Role: {userRole?.charAt(0).toUpperCase() + userRole?.slice(1)}</small>
+          </div>
         </div>
-      </div>
+      )}
       
       {userRole === 'patient' && renderPatientDashboard()}
-      {(userRole === 'psychometrician' || userRole === 'psychologist') && renderStaffDashboard()}
+      {userRole === 'psychometrician' && renderPsychometricianDashboard()}
+      {userRole === 'psychologist' && renderStaffDashboard()}
       {userRole === 'admin' && renderAdminDashboard()}
 
       {/* Modern CSS for enhanced dashboard */}
@@ -1187,35 +2028,35 @@ const Dashboard = ({ userRole, user }) => {
         }
         
         .psychological-card .card-header-gradient {
-          background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+          background: linear-gradient(90deg, #FFB894 0%, #ffab7a 100%);
         }
         
         .neuropsychiatric-card .card-header-gradient {
-          background: linear-gradient(90deg, #f093fb 0%, #f5576c 100%);
+          background: linear-gradient(90deg, #FFC4A3 0%, #FFB894 100%);
         }
         
         .neuropsychological-card .card-header-gradient {
-          background: linear-gradient(90deg, #4facfe 0%, #00f2fe 100%);
+          background: linear-gradient(90deg, #FFB894 0%, #FFC4A3 100%);
         }
         
         .therapy-card .card-header-gradient {
-          background: linear-gradient(90deg, #43e97b 0%, #38f9d7 100%);
+          background: linear-gradient(90deg, #ffab7a 0%, #FFB894 100%);
         }
         
         .patients-card .card-header-gradient {
-          background: linear-gradient(90deg, #fa709a 0%, #fee140 100%);
+          background: linear-gradient(90deg, #FFB894 0%, #ffab7a 100%);
         }
         
         .analytics-card .card-header-gradient {
-          background: linear-gradient(90deg, #a8edea 0%, #fed6e3 100%);
+          background: linear-gradient(90deg, #FFC4A3 0%, #FFB894 100%);
         }
         
         .completion-card .card-header-gradient {
-          background: linear-gradient(90deg, #d299c2 0%, #fef9d7 100%);
+          background: linear-gradient(90deg, #FFB894 0%, #FFC4A3 100%);
         }
         
         .alerts-card .card-header-gradient {
-          background: linear-gradient(90deg, #ff9a9e 0%, #fecfef 100%);
+          background: linear-gradient(90deg, #ffab7a 0%, #FFB894 100%);
         }
         
         /* Modern icons */
@@ -1231,44 +2072,44 @@ const Dashboard = ({ userRole, user }) => {
         }
         
         .psychological-card .modern-icon {
-          background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+          background: linear-gradient(135deg, #FFB894 0%, #ffab7a 100%);
         }
         
         .neuropsychiatric-card .modern-icon {
-          background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+          background: linear-gradient(135deg, #FFC4A3 0%, #FFB894 100%);
         }
         
         .neuropsychological-card .modern-icon {
-          background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+          background: linear-gradient(135deg, #FFB894 0%, #FFC4A3 100%);
         }
         
         .therapy-card .modern-icon {
-          background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);
+          background: linear-gradient(135deg, #ffab7a 0%, #FFB894 100%);
         }
         
         .patients-card .modern-icon {
-          background: linear-gradient(135deg, #fa709a 0%, #fee140 100%);
+          background: linear-gradient(135deg, #FFB894 0%, #ffab7a 100%);
         }
         
         .analytics-card .modern-icon {
-          background: linear-gradient(135deg, #a8edea 0%, #fed6e3 100%);
+          background: linear-gradient(135deg, #FFC4A3 0%, #FFB894 100%);
         }
         
         .completion-card .modern-icon {
-          background: linear-gradient(135deg, #d299c2 0%, #fef9d7 100%);
+          background: linear-gradient(135deg, #FFB894 0%, #FFC4A3 100%);
         }
         
         .alerts-card .modern-icon {
-          background: linear-gradient(135deg, #ff9a9e 0%, #fecfef 100%);
+          background: linear-gradient(135deg, #ffab7a 0%, #FFB894 100%);
         }
         
         /* Modern typography */
         .modern-count {
           font-size: 2.5rem;
           font-weight: 800;
-          color: #2d3748;
+          color: #2c3e50;
           margin: 0;
-          background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+          background: linear-gradient(135deg, #FFB894 0%, #ffab7a 100%);
           -webkit-background-clip: text;
           -webkit-text-fill-color: transparent;
           background-clip: text;
@@ -1328,6 +2169,65 @@ const Dashboard = ({ userRole, user }) => {
           font-size: 1.1rem;
         }
         
+        /* Tab Styles */
+        .modern-tabs {
+          border-bottom: 2px solid #e2e8f0;
+          background: transparent;
+        }
+        
+        .modern-tabs .nav-link {
+          border: none;
+          border-bottom: 3px solid transparent;
+          color: #718096;
+          font-weight: 600;
+          padding: 1rem 1.5rem;
+          transition: all 0.3s ease;
+          background: transparent;
+        }
+        
+        .modern-tabs .nav-link:hover {
+          color: #FFB894;
+          border-bottom-color: rgba(255, 184, 148, 0.5);
+        }
+        
+        .modern-tabs .nav-link.active {
+          color: #FFB894;
+          border-bottom-color: #FFB894;
+          background: transparent;
+        }
+        
+        .tab-content {
+          padding: 1.5rem 0;
+        }
+        
+        .chart-legend-color {
+          width: 20px;
+          height: 20px;
+          border-radius: 4px;
+        }
+        
+        .test-distribution-chart .progress {
+          border-radius: 0.5rem;
+          overflow: hidden;
+        }
+        
+        .test-distribution-chart .progress-bar {
+          border-radius: 0.5rem;
+        }
+        
+        .completion-circle {
+          box-shadow: 0 4px 20px rgba(255, 184, 148, 0.2);
+        }
+        
+        .metric-item {
+          transition: all 0.3s ease;
+        }
+        
+        .metric-item:hover {
+          transform: translateX(5px);
+          box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+        }
+
         /* Activity Chart */
         .activity-chart-container {
           padding: 1rem 0;
@@ -1352,7 +2252,7 @@ const Dashboard = ({ userRole, user }) => {
         
         .activity-bar {
           width: 24px;
-          background: linear-gradient(180deg, #667eea 0%, #764ba2 100%);
+          background: linear-gradient(180deg, #FFB894 0%, #ffab7a 100%);
           border-radius: 12px 12px 0 0;
           animation: growUp 0.8s ease-out forwards;
           transform-origin: bottom;
@@ -1402,22 +2302,22 @@ const Dashboard = ({ userRole, user }) => {
         }
         
         .psychological-btn {
-          background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+          background: linear-gradient(135deg, #FFB894 0%, #ffab7a 100%);
           color: white;
         }
         
         .neuropsychiatric-btn {
-          background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+          background: linear-gradient(135deg, #FFC4A3 0%, #FFB894 100%);
           color: white;
         }
         
         .neuropsychological-btn {
-          background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+          background: linear-gradient(135deg, #FFB894 0%, #FFC4A3 100%);
           color: white;
         }
         
         .therapy-btn {
-          background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);
+          background: linear-gradient(135deg, #ffab7a 0%, #FFB894 100%);
           color: white;
         }
         
@@ -1430,7 +2330,7 @@ const Dashboard = ({ userRole, user }) => {
         }
         
         .modern-view-btn {
-          background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+          background: linear-gradient(135deg, #FFB894 0%, #ffab7a 100%);
           color: white;
           border: none;
           border-radius: 0.5rem;
@@ -1441,7 +2341,7 @@ const Dashboard = ({ userRole, user }) => {
         
         .modern-view-btn:hover {
           transform: translateY(-1px);
-          box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+          box-shadow: 0 4px 15px rgba(255, 184, 148, 0.4);
           color: white;
         }
         
@@ -1488,7 +2388,7 @@ const Dashboard = ({ userRole, user }) => {
         .patient-avatar {
           width: 2.5rem;
           height: 2.5rem;
-          background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+          background: linear-gradient(135deg, #FFB894 0%, #ffab7a 100%);
           border-radius: 50%;
           display: flex;
           align-items: center;
@@ -1507,8 +2407,8 @@ const Dashboard = ({ userRole, user }) => {
         }
         
         .demographics-badge {
-          background: linear-gradient(135deg, #e6fffa 0%, #b2f5ea 100%);
-          color: #234e52;
+          background: linear-gradient(135deg, #FFE8DC 0%, #FFD4B8 100%);
+          color: #8B4513;
           padding: 0.25rem 0.75rem;
           border-radius: 1rem;
           font-size: 0.8rem;
@@ -1524,18 +2424,18 @@ const Dashboard = ({ userRole, user }) => {
         }
         
         .tests-badge {
-          background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+          background: linear-gradient(135deg, #FFB894 0%, #ffab7a 100%);
           color: white;
         }
         
         .sessions-badge {
-          background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);
+          background: linear-gradient(135deg, #FFC4A3 0%, #FFB894 100%);
           color: white;
         }
         
         .date-badge {
-          background: linear-gradient(135deg, #fef5e7 0%, #fed7aa 100%);
-          color: #9c4221;
+          background: linear-gradient(135deg, #FFE8DC 0%, #FFD4B8 100%);
+          color: #8B4513;
           padding: 0.25rem 0.75rem;
           border-radius: 1rem;
           font-size: 0.8rem;
@@ -1649,6 +2549,23 @@ const Dashboard = ({ userRole, user }) => {
             max-width: 100%;
           }
           
+          .combined-info-card .card-body {
+            padding: 1.5rem 1rem;
+          }
+          
+          .info-section {
+            margin-bottom: 2rem;
+          }
+          
+          .info-section:last-child {
+            margin-bottom: 0;
+          }
+          
+          .info-section-title {
+            font-size: 0.95rem;
+            margin-bottom: 1rem;
+          }
+          
           .action-btn {
             padding: 0.875rem;
             font-size: 0.9rem;
@@ -1757,13 +2674,13 @@ const Dashboard = ({ userRole, user }) => {
           }
         }
 
-        /* Enhanced Patient Dashboard Styles */
+        /* Enhanced Patient Dashboard Styles - #bd7880 */
         .patient-header-card {
-          background: linear-gradient(135deg, #ff9a9e 0%, #fecfef 50%, #fecfef 100%);
+          background: linear-gradient(135deg, #c98a90 0%, #bd7880 50%, #bd7880 100%);
           border-radius: 1rem;
           padding: 2rem;
           color: white;
-          box-shadow: 0 8px 32px rgba(255, 154, 158, 0.3);
+          box-shadow: 0 8px 32px rgba(189, 120, 128, 0.35);
           margin-bottom: 2rem;
         }
 
@@ -1810,6 +2727,27 @@ const Dashboard = ({ userRole, user }) => {
           opacity: 0.9;
           font-size: 1.1rem;
           margin-bottom: 0.5rem;
+        }
+
+        .patient-reference {
+          margin: 0.5rem 0;
+          padding: 0.5rem 1rem;
+          background: rgba(255, 255, 255, 0.15);
+          border-radius: 0.5rem;
+          backdrop-filter: blur(5px);
+          border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .reference-label {
+          font-size: 0.9rem;
+          opacity: 0.9;
+          margin-right: 0.5rem;
+        }
+
+        .reference-number {
+          font-weight: 700;
+          font-size: 1rem;
+          letter-spacing: 0.5px;
         }
 
         .status-badge {
@@ -1903,48 +2841,129 @@ const Dashboard = ({ userRole, user }) => {
           word-break: break-word;
         }
 
-        /* Card Type Specific Styles */
+        .reference-item {
+          background: linear-gradient(135deg, #f0e2e4 0%, #e8d4d6 100%);
+          border-radius: 0.5rem;
+          margin: -0.75rem -1.5rem 0.75rem -1.5rem;
+          padding: 0.75rem 1.5rem;
+          border-left: 4px solid #bd7880;
+        }
+        
+        .reference-number-value {
+          font-weight: 700;
+          color: #8B4513;
+          font-size: 1.1rem;
+          letter-spacing: 0.5px;
+        }
+        
+        /* Combined Info Card Styles - #bd7880 */
+        .combined-info-card .card-header {
+          background: linear-gradient(135deg, #d49a9f 0%, #bd7880 100%);
+          color: white;
+          border-bottom: none;
+        }
+        
+        .combined-info-card .card-title {
+          color: white;
+          font-size: 1.25rem;
+          font-weight: 700;
+        }
+        
+        .combined-info-card .card-body {
+          padding: 2rem;
+        }
+        
+        .info-section {
+          padding: 0;
+        }
+        
+        .info-section-title {
+          color: #bd7880;
+          font-size: 1rem;
+          font-weight: 700;
+          margin-bottom: 1.25rem;
+          padding-bottom: 0.75rem;
+          border-bottom: 2px solid rgba(189, 120, 128, 0.35);
+          display: flex;
+          align-items: center;
+        }
+        
+        .info-section-title svg {
+          color: #bd7880;
+        }
+        
+        .combined-info-card .info-item {
+          padding: 1rem 0;
+          border-bottom: 1px solid #e2e8f0;
+          margin-bottom: 0.5rem;
+        }
+        
+        .combined-info-card .info-item:last-child {
+          border-bottom: 1px solid #e2e8f0;
+          margin-bottom: 0;
+        }
+        
+        .combined-info-card .info-section .info-item:last-child {
+          border-bottom: none;
+          margin-bottom: 0;
+        }
+        
+        .combined-info-card .info-label {
+          font-weight: 600;
+          color: #4a5568;
+          font-size: 0.9rem;
+        }
+        
+        .combined-info-card .info-value {
+          color: #2d3748;
+          font-weight: 500;
+          text-align: right;
+          max-width: 60%;
+          word-break: break-word;
+        }
+        
+        /* Card Type Specific Styles - #bd7880 */
         .basic-info-card .card-header {
-          background: linear-gradient(135deg, #ff9a9e 0%, #fecfef 100%);
+          background: linear-gradient(135deg, #d49a9f 0%, #bd7880 100%);
           color: white;
         }
-
+        
         .basic-info-card .card-title {
           color: white;
         }
-
+        
         .contact-info-card .card-header {
-          background: linear-gradient(135deg, #ffb347 0%, #ffcc33 100%);
+          background: linear-gradient(135deg, #c98a90 0%, #bd7880 100%);
           color: white;
         }
-
+        
         .contact-info-card .card-title {
           color: white;
         }
-
+        
         .location-info-card .card-header {
-          background: linear-gradient(135deg, #ff8a80 0%, #ffab91 100%);
+          background: linear-gradient(135deg, #bd7880 0%, #a86b71 100%);
           color: white;
         }
-
+        
         .location-info-card .card-title {
           color: white;
         }
-
+        
         .address-card .card-header {
-          background: linear-gradient(135deg, #ffab91 0%, #ffcc80 100%);
+          background: linear-gradient(135deg, #c98a90 0%, #bd7880 100%);
           color: white;
         }
-
+        
         .address-card .card-title {
           color: white;
         }
-
+        
         .address-display {
-          background: #fff5f5;
+          background: #f5e8e9;
           border-radius: 0.5rem;
           padding: 1rem;
-          border-left: 4px solid #ff9a9e;
+          border-left: 4px solid #bd7880;
         }
 
         .address-text {
@@ -1954,16 +2973,16 @@ const Dashboard = ({ userRole, user }) => {
           line-height: 1.6;
         }
 
-        /* Actions Card */
+        /* Actions Card - #bd7880 */
         .actions-card .card-header {
-          background: linear-gradient(135deg, #ff9a9e 0%, #ffb347 100%);
+          background: linear-gradient(135deg, #d49a9f 0%, #bd7880 100%);
           color: white;
         }
-
+        
         .actions-card .card-title {
           color: white;
         }
-
+        
         .action-btn {
           display: block;
           width: 100%;
@@ -1976,30 +2995,30 @@ const Dashboard = ({ userRole, user }) => {
           border: none;
           font-size: 0.95rem;
         }
-
+        
         .action-btn:hover {
           transform: translateY(-2px);
-          box-shadow: 0 8px 25px rgba(0, 0, 0, 0.15);
+          box-shadow: 0 8px 25px rgba(189, 120, 128, 0.3);
           text-decoration: none;
         }
-
+        
         .primary-btn {
-          background: linear-gradient(135deg, #ff9a9e 0%, #fecfef 100%);
+          background: linear-gradient(135deg, #c98a90 0%, #bd7880 100%);
           color: white;
         }
-
+        
         .secondary-btn {
-          background: linear-gradient(135deg, #ff8a80 0%, #ffab91 100%);
+          background: linear-gradient(135deg, #bd7880 0%, #a86b71 100%);
           color: white;
         }
-
+        
         .success-btn {
-          background: linear-gradient(135deg, #ffb347 0%, #ffcc33 100%);
+          background: linear-gradient(135deg, #d49a9f 0%, #c98a90 100%);
           color: white;
         }
-
+        
         .info-btn {
-          background: linear-gradient(135deg, #ffab91 0%, #ffcc80 100%);
+          background: linear-gradient(135deg, #c98a90 0%, #bd7880 100%);
           color: white;
         }
 

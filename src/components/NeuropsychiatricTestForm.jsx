@@ -1,13 +1,23 @@
 // components/NeuropsychiatricTestForm.jsx - Updated with Enhanced Mental Status Exam
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { FaSave } from 'react-icons/fa';
 import { useNotification } from '../contexts/NotificationContext';
 import { logAuditEvent, AUDIT_ACTIONS, RESOURCE_TYPES } from '../utils/auditLogger';
+import { sendTestResultEmail } from '../utils/sendTestResultEmail';
 
-const NeuropsychiatricTestForm = ({ patientInfo, userRole, userId, onSuccess }) => {
+const NeuropsychiatricTestForm = ({ patientInfo, userRole, userId, onSuccess, testData, testId }) => {
   const { showSuccess, showError } = useNotification();
   const [loading, setLoading] = useState(false);
+  const [observationOptions, setObservationOptions] = useState({
+    appearance: [],
+    speech: [],
+    eye_contact: [],
+    motor_activity: [],
+    affect: []
+  });
+  const [observationOptionsLoading, setObservationOptionsLoading] = useState(true);
+  const [observationOptionsError, setObservationOptionsError] = useState(null);
   const [formData, setFormData] = useState({
     brief_personal_history: '',
     observations: {
@@ -62,6 +72,111 @@ const NeuropsychiatricTestForm = ({ patientInfo, userRole, userId, onSuccess }) 
     remarks: ''
   });
 
+  // Load observation options from the database
+  useEffect(() => {
+    const fetchObservationOptions = async () => {
+      try {
+        setObservationOptionsLoading(true);
+        setObservationOptionsError(null);
+
+        const { data, error } = await supabase
+          .from('neuropsychiatric_observation_options')
+          .select('domain, label, sort_order, is_active')
+          .eq('is_active', true)
+          .order('domain', { ascending: true })
+          .order('sort_order', { ascending: true });
+
+        if (error) {
+          throw error;
+        }
+
+        const grouped = data.reduce(
+          (acc, option) => {
+            const domain = option.domain;
+            if (!acc[domain]) {
+              acc[domain] = [];
+            }
+            acc[domain].push(option.label);
+            return acc;
+          },
+          {
+            appearance: [],
+            speech: [],
+            eye_contact: [],
+            motor_activity: [],
+            affect: []
+          }
+        );
+
+        setObservationOptions(grouped);
+      } catch (err) {
+        console.error('Error loading observation options:', err);
+        setObservationOptionsError('Failed to load observation options from the database.');
+      } finally {
+        setObservationOptionsLoading(false);
+      }
+    };
+
+    fetchObservationOptions();
+  }, []);
+
+  // Populate form data when in edit mode
+  useEffect(() => {
+    if (testData) {
+      setFormData({
+        brief_personal_history: testData.brief_personal_history || '',
+        observations: {
+          appearance: 'Neat',
+          speech: 'Normal',
+          eye_contact: 'Normal',
+          motor_activity: 'Normal',
+          affect: 'Full',
+          ...(testData.observations || {})
+        },
+        mental_status_exam: testData.mental_status_exam || {
+          orientation_score: '',
+          orientation_total: '10',
+          registration_score: '',
+          registration_total: '3',
+          attention_calculation_score: '',
+          attention_calculation_total: '5',
+          recall_score: '',
+          recall_total: '3',
+          language_score: '',
+          language_total: '9',
+          copying_score: '',
+          copying_total: '1',
+          orientation_description: 'The client answered questions about time and place.',
+          registration_description: 'The client repeated words correctly.',
+          attention_calculation_description: 'The client was able to focus during the examination and perform calculations.',
+          recall_description: 'The client recalled words mentioned by the examiner.',
+          language_description: 'The client has good verbal and written communication skills.',
+          copying_description: 'The client was able to copy the image presented.',
+        },
+        psychological_history: testData.psychological_history || '',
+        medical_history: testData.medical_history || {
+          diabetes: 'no',
+          hypertension: 'no',
+          heart_disease: 'no',
+          stroke: 'no',
+          seizure: 'no',
+          head_injury: 'no',
+          cancer: 'no',
+          thyroid_disorder: 'no',
+          respiratory_disease: 'no',
+          other: 'no'
+        },
+        psychological_symptoms: testData.psychological_symptoms || '',
+        risk_assessment: testData.risk_assessment || '',
+        substance_dependency: testData.substance_dependency || '',
+        stressful_events: testData.stressful_events || '',
+        insight: testData.insight || '',
+        judgment: testData.judgment || '',
+        remarks: testData.remarks || ''
+      });
+    }
+  }, [testData]);
+
   const handleInputChange = (section, field, value) => {
     if (section) {
       setFormData({
@@ -86,8 +201,7 @@ const NeuropsychiatricTestForm = ({ patientInfo, userRole, userId, onSuccess }) 
       setLoading(true);
       
       // Prepare the test data based on the user's role
-      const testData = {
-        patient_id: patientInfo.id,
+      const submitData = {
         brief_personal_history: formData.brief_personal_history,
         observations: formData.observations,
         mental_status_exam: formData.mental_status_exam,
@@ -102,39 +216,97 @@ const NeuropsychiatricTestForm = ({ patientInfo, userRole, userId, onSuccess }) 
         remarks: formData.remarks
       };
 
-      // Assign the appropriate field based on user role
-      if (userRole === 'psychometrician') {
-        testData.psychometrician_id = userId;
-      } else if (userRole === 'psychologist') {
-        testData.psychologist_id = userId;
-      } else if (userRole === 'psychologist') {
-        testData.psychometrician_id = userId;
+      // Only set patient_id for new records
+      if (!testId) {
+        submitData.patient_id = patientInfo.id;
       }
 
-      const { data, error } = await supabase
-        .from('neuropsychiatric_tests')
-        .insert([testData])
-        .select();
+      // Assign the appropriate field based on user role
+      if (userRole === 'psychometrician') {
+        submitData.psychometrician_id = userId;
+      } else if (userRole === 'psychologist') {
+        submitData.psychologist_id = userId;
+      }
+
+      let result;
+      let savedTestId = testId;
+      const patientId = patientInfo.id;
       
-      if (error) throw error;
+      if (testId) {
+        // Update existing record
+        const { data, error } = await supabase
+          .from('neuropsychiatric_tests')
+          .update(submitData)
+          .eq('id', testId)
+          .select();
+        
+        if (error) throw error;
+        result = data;
+        
+        // Log audit event for test update
+        await logAuditEvent({
+          actionType: AUDIT_ACTIONS.UPDATE,
+          resourceType: RESOURCE_TYPES.TEST_RESULT,
+          resourceId: testId,
+          description: 'Neuropsychiatric test record updated',
+          details: {
+            test_id: testId,
+            test_type: 'neuropsychiatric',
+            patient_id: patientId,
+            patient_name: patientInfo.name,
+            updated_by_user: userId,
+            user_role: userRole
+          }
+        });
+        
+        showSuccess('Neuropsychiatric test record updated successfully!');
+      } else {
+        // Create new record
+        const { data, error } = await supabase
+          .from('neuropsychiatric_tests')
+          .insert([submitData])
+          .select();
+        
+        if (error) throw error;
+        result = data;
+        savedTestId = result[0]?.id;
+        
+        // Log audit event for test creation
+        await logAuditEvent({
+          actionType: AUDIT_ACTIONS.CREATE,
+          resourceType: RESOURCE_TYPES.TEST_RESULT,
+          resourceId: savedTestId,
+          description: 'Neuropsychiatric test record created',
+          details: {
+            test_id: savedTestId,
+            test_type: 'neuropsychiatric',
+            patient_id: patientId,
+            patient_name: patientInfo.name,
+            created_by_user: userId,
+            user_role: userRole
+          }
+        });
+        
+        showSuccess('Neuropsychiatric test record saved successfully!');
+      }
       
-      // Log audit event for test creation
-      await logAuditEvent({
-        actionType: AUDIT_ACTIONS.CREATE,
-        resourceType: RESOURCE_TYPES.TEST_RESULT,
-        resourceId: data[0]?.id,
-        description: 'Neuropsychiatric test record created',
-        details: {
-          test_id: data[0]?.id,
-          test_type: 'neuropsychiatric',
-          patient_id: patientInfo.id,
-          patient_name: patientInfo.name,
-          created_by_user: userId,
-          user_role: userRole
+      // Send email notification to patient
+      try {
+        const emailResult = await sendTestResultEmail(
+          patientId,
+          'neuropsychiatric',
+          savedTestId
+        );
+        
+        if (!emailResult.success) {
+          console.warn('Failed to send test result notification email:', emailResult.error);
+          // Don't show error to user as the test was saved successfully
         }
-      });
+      } catch (emailError) {
+        console.error('Error sending test result notification email:', emailError);
+        // Don't show error to user as the test was saved successfully
+      }
       
-      showSuccess('Neuropsychiatric test record saved successfully!');
       if (onSuccess) onSuccess();
     } catch (error) {
       console.error('Error saving test record:', error);
@@ -144,12 +316,12 @@ const NeuropsychiatricTestForm = ({ patientInfo, userRole, userId, onSuccess }) 
     }
   };
 
-  // Define appearance options
-  const appearanceOptions = ['Neat', 'Disheveled', 'Inappropriate', 'Bizarre', 'Other'];
-  const speechOptions = ['Normal', 'Tangential', 'Pressured', 'Impoverished', 'Other'];
-  const eyeContactOptions = ['Normal', 'Intense', 'Avoidant', 'Other'];
-  const motorActivityOptions = ['Normal', 'Restless', 'Tics', 'Slowed', 'Other'];
-  const affectOptions = ['Full', 'Constricted', 'Flat', 'Labile', 'Other'];
+  // Fallback options in case database lookup fails or returns empty sets
+  const fallbackAppearanceOptions = ['Neat', 'Disheveled', 'Inappropriate', 'Bizarre', 'Other'];
+  const fallbackSpeechOptions = ['Normal', 'Tangential', 'Pressured', 'Impoverished', 'Other'];
+  const fallbackEyeContactOptions = ['Normal', 'Intense', 'Avoidant', 'Other'];
+  const fallbackMotorActivityOptions = ['Normal', 'Restless', 'Tics', 'Slowed', 'Other'];
+  const fallbackAffectOptions = ['Full', 'Constricted', 'Flat', 'Labile', 'Other'];
 
   return (
     <form onSubmit={handleSubmit}>
@@ -229,12 +401,28 @@ const NeuropsychiatricTestForm = ({ patientInfo, userRole, userId, onSuccess }) 
                     <select
                       className="form-select"
                       value={formData.observations.appearance}
-                      onChange={(e) => handleInputChange('observations', 'appearance', e.target.value)}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        handleInputChange('observations', 'appearance', value);
+                        if (value !== 'Other' && value !== 'other') {
+                          handleInputChange('observations', 'appearance_custom', '');
+                        }
+                      }}
                     >
-                      {appearanceOptions.map(option => (
+                      {(observationOptions.appearance.length ? observationOptions.appearance : fallbackAppearanceOptions).map(option => (
                         <option key={option} value={option}>{option}</option>
                       ))}
                     </select>
+                    {(formData.observations.appearance === 'Other' || formData.observations.appearance === 'other') && (
+                      <input
+                        type="text"
+                        className="form-control mt-2"
+                        value={formData.observations.appearance_custom || ''}
+                        onChange={(e) => handleInputChange('observations', 'appearance_custom', e.target.value)}
+                        placeholder="Please specify appearance"
+                        required
+                      />
+                    )}
                   </td>
                 </tr>
                 <tr>
@@ -243,12 +431,28 @@ const NeuropsychiatricTestForm = ({ patientInfo, userRole, userId, onSuccess }) 
                     <select
                       className="form-select"
                       value={formData.observations.speech}
-                      onChange={(e) => handleInputChange('observations', 'speech', e.target.value)}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        handleInputChange('observations', 'speech', value);
+                        if (value !== 'Other' && value !== 'other') {
+                          handleInputChange('observations', 'speech_custom', '');
+                        }
+                      }}
                     >
-                      {speechOptions.map(option => (
+                      {(observationOptions.speech.length ? observationOptions.speech : fallbackSpeechOptions).map(option => (
                         <option key={option} value={option}>{option}</option>
                       ))}
                     </select>
+                    {(formData.observations.speech === 'Other' || formData.observations.speech === 'other') && (
+                      <input
+                        type="text"
+                        className="form-control mt-2"
+                        value={formData.observations.speech_custom || ''}
+                        onChange={(e) => handleInputChange('observations', 'speech_custom', e.target.value)}
+                        placeholder="Please specify speech"
+                        required
+                      />
+                    )}
                   </td>
                 </tr>
                 <tr>
@@ -257,12 +461,28 @@ const NeuropsychiatricTestForm = ({ patientInfo, userRole, userId, onSuccess }) 
                     <select
                       className="form-select"
                       value={formData.observations.eye_contact}
-                      onChange={(e) => handleInputChange('observations', 'eye_contact', e.target.value)}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        handleInputChange('observations', 'eye_contact', value);
+                        if (value !== 'Other' && value !== 'other') {
+                          handleInputChange('observations', 'eye_contact_custom', '');
+                        }
+                      }}
                     >
-                      {eyeContactOptions.map(option => (
+                      {(observationOptions.eye_contact.length ? observationOptions.eye_contact : fallbackEyeContactOptions).map(option => (
                         <option key={option} value={option}>{option}</option>
                       ))}
                     </select>
+                    {(formData.observations.eye_contact === 'Other' || formData.observations.eye_contact === 'other') && (
+                      <input
+                        type="text"
+                        className="form-control mt-2"
+                        value={formData.observations.eye_contact_custom || ''}
+                        onChange={(e) => handleInputChange('observations', 'eye_contact_custom', e.target.value)}
+                        placeholder="Please specify eye contact"
+                        required
+                      />
+                    )}
                   </td>
                 </tr>
                 <tr>
@@ -271,12 +491,28 @@ const NeuropsychiatricTestForm = ({ patientInfo, userRole, userId, onSuccess }) 
                     <select
                       className="form-select"
                       value={formData.observations.motor_activity}
-                      onChange={(e) => handleInputChange('observations', 'motor_activity', e.target.value)}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        handleInputChange('observations', 'motor_activity', value);
+                        if (value !== 'Other' && value !== 'other') {
+                          handleInputChange('observations', 'motor_activity_custom', '');
+                        }
+                      }}
                     >
-                      {motorActivityOptions.map(option => (
+                      {(observationOptions.motor_activity.length ? observationOptions.motor_activity : fallbackMotorActivityOptions).map(option => (
                         <option key={option} value={option}>{option}</option>
                       ))}
                     </select>
+                    {(formData.observations.motor_activity === 'Other' || formData.observations.motor_activity === 'other') && (
+                      <input
+                        type="text"
+                        className="form-control mt-2"
+                        value={formData.observations.motor_activity_custom || ''}
+                        onChange={(e) => handleInputChange('observations', 'motor_activity_custom', e.target.value)}
+                        placeholder="Please specify motor activity"
+                        required
+                      />
+                    )}
                   </td>
                 </tr>
                 <tr>
@@ -285,12 +521,28 @@ const NeuropsychiatricTestForm = ({ patientInfo, userRole, userId, onSuccess }) 
                     <select
                       className="form-select"
                       value={formData.observations.affect}
-                      onChange={(e) => handleInputChange('observations', 'affect', e.target.value)}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        handleInputChange('observations', 'affect', value);
+                        if (value !== 'Other' && value !== 'other') {
+                          handleInputChange('observations', 'affect_custom', '');
+                        }
+                      }}
                     >
-                      {affectOptions.map(option => (
+                      {(observationOptions.affect.length ? observationOptions.affect : fallbackAffectOptions).map(option => (
                         <option key={option} value={option}>{option}</option>
                       ))}
                     </select>
+                    {(formData.observations.affect === 'Other' || formData.observations.affect === 'other') && (
+                      <input
+                        type="text"
+                        className="form-control mt-2"
+                        value={formData.observations.affect_custom || ''}
+                        onChange={(e) => handleInputChange('observations', 'affect_custom', e.target.value)}
+                        placeholder="Please specify affect"
+                        required
+                      />
+                    )}
                   </td>
                 </tr>
               </tbody>
@@ -687,11 +939,11 @@ const NeuropsychiatricTestForm = ({ patientInfo, userRole, userId, onSuccess }) 
           {loading ? (
             <>
               <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
-              Saving...
+              {testId ? 'Updating...' : 'Saving...'}
             </>
           ) : (
             <>
-              <FaSave className="me-2" /> Save Test Results
+              <FaSave className="me-2" /> {testId ? 'Update Test Results' : 'Save Test Results'}
             </>
           )}
         </button>

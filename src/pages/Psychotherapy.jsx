@@ -230,7 +230,7 @@ const Psychotherapy = ({ userRole }) => {
     if (typeof progress === 'string') {
       // For old string format
       return progress.length > 50 ? `${progress.substring(0, 50)}...` : progress;
-    } else if (typeof progress === 'object') {
+    } else if (typeof progress === 'object' && progress !== null) {
       // For object format, check if notes is a string
       if (progress.notes && typeof progress.notes === 'string') {
         return progress.notes.length > 50 ? `${progress.notes.substring(0, 50)}...` : progress.notes;
@@ -300,7 +300,14 @@ const Psychotherapy = ({ userRole }) => {
                   ) : sessions.length > 0 ? (
                     sessions.map((session) => (
                       <tr key={session.id}>
-                        <td>{session.personal_info?.name || 'Unknown'}</td>
+                        <td>
+                          <div>
+                            <div>{session.personal_info?.name || 'Unknown'}</div>
+                            {session.personal_info?.reference_number && (
+                              <div className="text-muted small">Ref: {session.personal_info.reference_number}</div>
+                            )}
+                          </div>
+                        </td>
                         <td>{session.session_number}</td>
                         <td>{new Date(session.session_date).toLocaleDateString()}</td>
                         <td>
@@ -311,7 +318,24 @@ const Psychotherapy = ({ userRole }) => {
                         <td>
                           <div className="d-flex">
                             <button
-                              className="btn btn-sm btn-outline-primary me-2"
+                              className="btn btn-sm me-2"
+                              style={{
+                                background: '#bd7880',
+                                border: 'none',
+                                color: 'white',
+                                borderRadius: '10px',
+                                padding: '8px 16px',
+                                fontWeight: '500',
+                                transition: 'all 0.3s ease'
+                              }}
+                              onMouseEnter={(e) => {
+                                e.target.style.transform = 'translateY(-2px)';
+                                e.target.style.boxShadow = '0 6px 20px rgba(189, 120, 128, 0.4)';
+                              }}
+                              onMouseLeave={(e) => {
+                                e.target.style.transform = 'translateY(0px)';
+                                e.target.style.boxShadow = '0 2px 10px rgba(0, 0, 0, 0.1)';
+                              }}
                               onClick={() => handleViewSession(session.id)}
                               title="View"
                             >
@@ -320,14 +344,52 @@ const Psychotherapy = ({ userRole }) => {
                             {(userRole === 'psychometrician' || userRole === 'psychologist' || userRole === 'admin') && (
                               <>
                                 <button
-                                  className="btn btn-sm btn-outline-warning me-2"
+                                  className="btn btn-sm me-2"
+                                  style={{
+                                    background: '#bd7880',
+                                    border: 'none',
+                                    color: 'white',
+                                    borderRadius: '10px',
+                                    padding: '8px 16px',
+                                    fontWeight: '500',
+                                    transition: 'all 0.3s ease'
+                                  }}
+                                  onMouseEnter={(e) => {
+                                    e.target.style.transform = 'translateY(-2px)';
+                                    e.target.style.boxShadow = '0 6px 20px rgba(189, 120, 128, 0.4)';
+                                    e.target.style.background = '#c98a92';
+                                  }}
+                                  onMouseLeave={(e) => {
+                                    e.target.style.transform = 'translateY(0px)';
+                                    e.target.style.boxShadow = '0 2px 10px rgba(0, 0, 0, 0.1)';
+                                    e.target.style.background = '#bd7880';
+                                  }}
                                   onClick={() => handleEditSession(session.id)}
                                   title="Edit"
                                 >
                                   <FaEdit />
                                 </button>
                                 <button
-                                  className="btn btn-sm btn-outline-danger"
+                                  className="btn btn-sm"
+                                  style={{
+                                    background: '#bd7880',
+                                    border: 'none',
+                                    color: 'white',
+                                    borderRadius: '10px',
+                                    padding: '8px 16px',
+                                    fontWeight: '500',
+                                    transition: 'all 0.3s ease'
+                                  }}
+                                  onMouseEnter={(e) => {
+                                    e.target.style.transform = 'translateY(-2px)';
+                                    e.target.style.boxShadow = '0 6px 20px rgba(189, 120, 128, 0.4)';
+                                    e.target.style.background = '#c98a92';
+                                  }}
+                                  onMouseLeave={(e) => {
+                                    e.target.style.transform = 'translateY(0px)';
+                                    e.target.style.boxShadow = '0 2px 10px rgba(0, 0, 0, 0.1)';
+                                    e.target.style.background = '#bd7880';
+                                  }}
                                   onClick={() => confirmDelete(session.id)}
                                   title="Delete"
                                 >
@@ -402,7 +464,7 @@ const Psychotherapy = ({ userRole }) => {
     if (typeof progress === 'string') {
       // For old string format
       return progress;
-    } else if (typeof progress === 'object') {
+    } else if (typeof progress === 'object' && progress !== null) {
       // For new object format with cells and notes
       return (
         <div>
@@ -419,7 +481,7 @@ const Psychotherapy = ({ userRole }) => {
               ></div>
             ))}
           </div>
-          <p>{progress.notes || 'No additional notes recorded'}</p>
+          <p>{typeof progress.notes === 'string' ? (progress.notes || 'No additional notes recorded') : 'No additional notes recorded'}</p>
         </div>
       );
     }
@@ -434,7 +496,7 @@ const Psychotherapy = ({ userRole }) => {
     if (typeof observations === 'string') {
       // For old string format
       return observations;
-    } else if (typeof observations === 'object') {
+    } else if (typeof observations === 'object' && observations !== null) {
       // For new object format with table
       return (
         <table className="table table-bordered">
@@ -506,7 +568,11 @@ const Psychotherapy = ({ userRole }) => {
             <table className="table table-bordered">
               <tbody>
                 <tr>
-                  <td><strong>NAME:</strong> {selectedSession.personal_info?.name}</td>
+                  <td><strong>NAME:</strong> {selectedSession.personal_info?.name}<br/>
+                    {selectedSession.personal_info?.reference_number && (
+                      <small className="text-muted">Ref: {selectedSession.personal_info.reference_number}</small>
+                    )}
+                  </td>
                   <td><strong>AGE:</strong> {selectedSession.personal_info?.age}</td>
                   <td><strong>SEX:</strong> {selectedSession.personal_info?.sex}</td>
                   <td><strong>CIVIL STATUS:</strong> {selectedSession.personal_info?.civil_status}</td>

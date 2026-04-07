@@ -1,0 +1,334 @@
+/* NeuropsychiatricReport.css - Print-first layout matching MS Gorospe template */
+
+/* Neuropsychiatric Tests accent color #bd7880 */
+.neuropsychiatric-tests-container .btn-primary {
+  background-color: #bd7880;
+  border-color: #bd7880;
+}
+.neuropsychiatric-tests-container .btn-primary:hover {
+  background-color: #c98a92;
+  border-color: #c98a92;
+}
+.neuropsychiatric-tests-container .form-control:focus {
+  border-color: #bd7880;
+  box-shadow: 0 0 0 0.25rem rgba(189, 120, 128, 0.25);
+}
+
+.np-report {
+  background: #fff;
+  color: #000;
+  max-width: 210mm; /* A4 width */
+  margin: 0 auto;
+  font-family: "Times New Roman", Times, serif;
+  font-size: 11pt;
+  line-height: 1.35;
+}
+
+.np-report-host {
+  padding: 16px;
+}
+
+.np-page {
+  padding: 10mm 10mm 8mm;
+  min-height: 297mm;
+  box-sizing: border-box;
+}
+
+.np-header {
+  display: grid;
+  grid-template-columns: 62px 1fr 160px;
+  gap: 10px;
+  align-items: start;
+}
+
+.np-logo {
+  width: 62px;
+  height: 62px;
+  object-fit: contain;
+}
+
+.np-header-center {
+  text-align: center;
+}
+
+.np-header-center .np-center-title {
+  font-weight: 700;
+  font-size: 18pt;
+  letter-spacing: 0.5px;
+  margin: 0;
+}
+
+.np-header-center .np-center-subtitle {
+  margin: 0;
+  font-style: italic;
+  font-size: 11pt;
+}
+
+.np-header-center .np-center-small {
+  margin: 0;
+  font-size: 9pt;
+}
+
+.np-confidential {
+  justify-self: end;
+  text-align: center;
+  border: 1px solid #b00020;
+  color: #b00020;
+  font-weight: 700;
+  padding: 8px 10px;
+  font-size: 10pt;
+  letter-spacing: 0.4px;
+}
+
+.np-hr {
+  border: none;
+  border-top: 1px solid #000;
+  margin: 8px 0 10px;
+}
+
+.np-title {
+  text-align: center;
+  font-weight: 700;
+  font-size: 12.5pt;
+  letter-spacing: 0.7px;
+  margin: 6px 0 12px;
+}
+
+.np-section {
+  margin-top: 10px;
+}
+
+.np-section-label {
+  font-weight: 700;
+  margin: 0 0 6px;
+}
+
+.np-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 10pt;
+}
+
+.np-table th,
+.np-table td {
+  border: 1px solid #000;
+  padding: 4px 6px;
+  vertical-align: top;
+}
+
+.np-table th {
+  font-weight: 700;
+  text-align: left;
+}
+
+/* PDF export mode: mimic print layout when capturing with html2canvas */
+.np-report.pdf-mode .np-page {
+  padding: 4mm 6mm 6mm;
+  min-height: auto;
+}
+
+.np-report.pdf-mode .np-hr {
+  margin: 6px 0 8px;
+}
+
+.np-report.pdf-mode .np-title {
+  margin: 4px 0 8px;
+}
+
+.np-report.pdf-mode .np-section {
+  margin-top: 8px;
+}
+
+.np-report.pdf-mode .np-footer-muted {
+  margin-top: 6px;
+  font-size: 8.5pt;
+}
+
+/* Avoid awkward table splits in print */
+.np-avoid-break {
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+.np-table,
+.np-section,
+.np-signature {
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+.np-table tr,
+.np-table td,
+.np-table th {
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+.np-personal-history {
+  margin-top: 6px;
+  text-align: justify;
+  white-space: pre-line;
+}
+
+.np-observations {
+  margin-top: 6px;
+}
+
+.np-observations .np-table {
+  width: 80%;
+  margin: 6px auto 0;
+}
+
+.np-observations .np-table td:first-child {
+  width: 45%;
+  font-weight: 700;
+  text-align: center;
+  letter-spacing: 0.4px;
+}
+
+.np-mse-table td:first-child {
+  width: 32%;
+  font-weight: 700;
+  text-align: center;
+  letter-spacing: 0.4px;
+}
+
+.np-lines {
+  margin-top: 10px;
+  font-size: 10.5pt;
+}
+
+.np-line {
+  margin: 4px 0;
+}
+
+.np-remarks {
+  margin-top: 8px;
+}
+
+.np-remarks .np-underline {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.np-signature {
+  margin-top: 26px;
+}
+
+.np-signature-line {
+  border-bottom: 1px solid #000;
+  width: 260px;
+  height: 22px;
+  margin-top: 18px;
+}
+
+.np-footer {
+  margin-top: 16px;
+  font-size: 9.5pt;
+  text-align: center;
+}
+
+.np-footer-muted {
+  margin-top: 8px;
+  font-size: 9pt;
+  text-align: center;
+}
+
+/* Printing */
+@media print {
+  @page {
+    size: A4;
+    /* Slightly smaller margins to prevent orphaned footer lines */
+    margin: 6mm;
+  }
+
+  html, body {
+    background: #fff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* Hide app chrome that can appear in print */
+  .navbar,
+  .sidebar,
+  .sidebar-overlay,
+  .notification-container,
+  .reports-modal {
+    display: none !important;
+  }
+
+  .content-container {
+    padding-top: 0 !important;
+  }
+
+  .main-content,
+  .main-content.with-sidebar {
+    margin-left: 0 !important;
+    width: 100% !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  /* Ensure only the report prints cleanly (no card chrome) */
+  .neuropsychiatric-tests-container .card {
+    border: none !important;
+    box-shadow: none !important;
+  }
+
+  .neuropsychiatric-tests-container .card-body {
+    padding: 0 !important;
+  }
+
+  .neuropsychiatric-tests-container .card-header {
+    display: none !important;
+  }
+
+  .np-report-host {
+    padding: 0 !important;
+  }
+
+  .np-report {
+    max-width: none;
+    margin: 0;
+  }
+
+  .np-page {
+    /* Provide safe top padding so header never clips */
+    padding: 4mm 6mm 6mm;
+    min-height: auto;
+  }
+
+  .np-confidential {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .np-page.page-break {
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  /* Tighten vertical rhythm to avoid pushing the footer alone */
+  .np-hr {
+    margin: 6px 0 8px !important;
+  }
+
+  .np-title {
+    margin: 4px 0 8px !important;
+  }
+
+  .np-section {
+    margin-top: 8px !important;
+  }
+
+  .np-footer-muted {
+    margin-top: 6px !important;
+    font-size: 8.5pt !important;
+  }
+}
+

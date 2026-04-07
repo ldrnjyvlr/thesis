@@ -67,7 +67,7 @@ const PatientProfileHandler = ({ user, onProfileLoaded }) => {
               updated_at: new Date().toISOString()
             }
           ])
-          .select();
+          .select('*, reference_number');
         
         if (insertError) {
           console.error("Error creating profile:", insertError);

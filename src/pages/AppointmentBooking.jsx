@@ -2,20 +2,25 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { Link } from 'react-router-dom';
-import { FaCalendarAlt, FaClock, FaUsers, FaCheckCircle, FaExclamationTriangle } from 'react-icons/fa';
+import { FaCalendarAlt, FaClock, FaUsers, FaCheckCircle, FaExclamationTriangle, FaChild } from 'react-icons/fa';
 import { logAuditEvent, AUDIT_ACTIONS, RESOURCE_TYPES } from '../utils/auditLogger';
+import { pickAlternatingPsychometricianId } from '../utils/assignment';
 
 const AppointmentBooking = ({ user }) => {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [personalInfo, setPersonalInfo] = useState(null);
+  const [childProfiles, setChildProfiles] = useState([]);
   const [appointments, setAppointments] = useState([]);
-  const [selectedType, setSelectedType] = useState('');
+  const [appointmentFor, setAppointmentFor] = useState('me'); // 'me' or 'child'
+  const [selectedChildId, setSelectedChildId] = useState('');
+  const [selectedTypes, setSelectedTypes] = useState([]);
   const [selectedDate, setSelectedDate] = useState('');
   const [patientNotes, setPatientNotes] = useState('');
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState('');
   const [queueInfo, setQueueInfo] = useState({});
+  const [disabledDates, setDisabledDates] = useState([]);
 
   const appointmentTypes = [
     { 
@@ -77,14 +82,17 @@ const AppointmentBooking = ({ user }) => {
   useEffect(() => {
     if (user) {
       fetchPatientData();
+      fetchDisabledDates();
     }
   }, [user]);
 
   useEffect(() => {
-    if (selectedType && selectedDate) {
+    if (selectedTypes.length > 0 && selectedDate) {
       fetchQueueInfo();
+    } else {
+      setQueueInfo({});
     }
-  }, [selectedType, selectedDate]);
+  }, [selectedTypes, selectedDate]);
 
   const fetchPatientData = async () => {
     try {
@@ -122,11 +130,29 @@ const AppointmentBooking = ({ user }) => {
       console.log('Patient data loaded:', patientData);
       setPersonalInfo(patientData);
 
-      // Get existing appointments with better error handling
+      // Fetch child profiles (profiles with parent_user_id matching current user)
+      const { data: childrenData, error: childrenError } = await supabase
+        .from('personal_info')
+        .select('*')
+        .eq('parent_user_id', user.id)
+        .order('name', { ascending: true });
+
+      if (childrenError) {
+        console.error('Child profiles error:', childrenError);
+        // Don't fail if child profiles can't be loaded
+        setChildProfiles([]);
+      } else {
+        setChildProfiles(childrenData || []);
+      }
+
+      // Get existing appointments for the patient and their children
+      const childIds = (childrenData || []).map(child => child.id);
+      const allPatientIds = [patientData.id, ...childIds];
+      
       const { data: appointmentsData, error: appointmentsError } = await supabase
         .from('appointments')
         .select('*')
-        .eq('patient_id', patientData.id)
+        .in('patient_id', allPatientIds)
         .order('appointment_date', { ascending: true });
 
       if (appointmentsError) {
@@ -147,31 +173,52 @@ const AppointmentBooking = ({ user }) => {
 
   const fetchQueueInfo = async () => {
     try {
-      const { data, error } = await supabase
-        .from('appointments')
-        .select('queue_number')
-        .eq('appointment_date', selectedDate)
-        .eq('appointment_type', selectedType)
-        .neq('status', 'cancelled')
-        .order('queue_number', { ascending: false })
-        .limit(1);
-
-      if (error) {
-        console.error('Queue info error:', error);
+      if (selectedTypes.length === 0 || !selectedDate) {
         setQueueInfo({});
         return;
       }
 
-      const currentMaxQueue = data && data.length > 0 ? data[0].queue_number : 0;
-      const nextQueueNumber = currentMaxQueue + 1;
-      const appointmentTypeInfo = appointmentTypes.find(type => type.value === selectedType);
-      const maxSlots = appointmentTypeInfo?.maxSlots || 15;
+      // Fetch queue info for all selected services
+      const queueInfoPromises = selectedTypes.map(async (serviceType) => {
+        const { data, error } = await supabase
+          .from('appointments')
+          .select('queue_number')
+          .eq('appointment_date', selectedDate)
+          .eq('appointment_type', serviceType)
+          .neq('status', 'cancelled')
+          .order('queue_number', { ascending: false })
+          .limit(1);
+
+        if (error) {
+          console.error(`Queue info error for ${serviceType}:`, error);
+          return null;
+        }
+
+        const currentMaxQueue = data && data.length > 0 ? data[0].queue_number : 0;
+        const nextQueueNumber = currentMaxQueue + 1;
+        const appointmentTypeInfo = appointmentTypes.find(type => type.value === serviceType);
+        const maxSlots = appointmentTypeInfo?.maxSlots || 15;
+
+        return {
+          serviceType,
+          nextQueueNumber,
+          maxSlots,
+          slotsRemaining: maxSlots - currentMaxQueue,
+          isAvailable: nextQueueNumber <= maxSlots
+        };
+      });
+
+      const queueInfos = await Promise.all(queueInfoPromises);
+      const validQueueInfos = queueInfos.filter(info => info !== null);
+
+      // Check if all services are available
+      const allAvailable = validQueueInfos.every(info => info.isAvailable);
+      const minSlotsRemaining = Math.min(...validQueueInfos.map(info => info.slotsRemaining));
 
       setQueueInfo({
-        nextQueueNumber,
-        maxSlots,
-        slotsRemaining: maxSlots - currentMaxQueue,
-        isAvailable: nextQueueNumber <= maxSlots
+        services: validQueueInfos,
+        allAvailable,
+        minSlotsRemaining
       });
     } catch (error) {
       console.error('Error fetching queue info:', error);
@@ -179,37 +226,77 @@ const AppointmentBooking = ({ user }) => {
     }
   };
 
+  const handleServiceToggle = (serviceValue) => {
+    setSelectedTypes(prev => {
+      if (prev.includes(serviceValue)) {
+        return prev.filter(type => type !== serviceValue);
+      } else {
+        return [...prev, serviceValue];
+      }
+    });
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!personalInfo || !selectedType || !selectedDate) return;
+    if (!personalInfo || selectedTypes.length === 0 || !selectedDate) {
+      setError('Please select at least one service and a date.');
+      return;
+    }
+
+    // Validate child selection if appointment is for child
+    if (appointmentFor === 'child' && !selectedChildId) {
+      setError('Please select a child profile or create one in your dashboard.');
+      return;
+    }
 
     setSubmitting(true);
     setError(null);
     setSuccess('');
 
     try {
-      // Check if slots are still available
+      // Check if slots are still available for all selected services
       await fetchQueueInfo();
       
-      if (!queueInfo.isAvailable) {
-        setError('Sorry, no more slots available for this service on the selected date.');
+      if (!queueInfo.allAvailable) {
+        const unavailableServices = queueInfo.services
+          ?.filter(info => !info.isAvailable)
+          .map(info => {
+            const typeInfo = appointmentTypes.find(t => t.value === info.serviceType);
+            return typeInfo?.label || info.serviceType;
+          })
+          .join(', ');
+        setError(`Sorry, no more slots available for the following service(s) on the selected date: ${unavailableServices}. Please remove them or select a different date.`);
         setSubmitting(false);
         return;
       }
 
-      // Create appointment
+      // Determine which patient ID to use
+      const patientId = appointmentFor === 'child' ? selectedChildId : personalInfo.id;
+      const patientName = appointmentFor === 'child' 
+        ? childProfiles.find(c => c.id === selectedChildId)?.name || 'Child'
+        : personalInfo.name;
+
+      // Auto-assign a psychometrician (alternating distribution)
+      const assignedPsychometricianId = await pickAlternatingPsychometricianId({ patientId });
+
+      // Create appointments for each selected service
+      const appointmentsToCreate = selectedTypes.map(serviceType => {
+        const serviceQueueInfo = queueInfo.services?.find(info => info.serviceType === serviceType);
+        return {
+          patient_id: patientId,
+          appointment_type: serviceType,
+          appointment_date: selectedDate,
+          queue_number: serviceQueueInfo?.nextQueueNumber || 1,
+          patient_notes: patientNotes.trim() || null,
+          // Auto-approve newly booked appointments
+          status: 'approved',
+          psychometrician_id: assignedPsychometricianId
+        };
+      });
+
       const { data, error } = await supabase
         .from('appointments')
-        .insert([
-          {
-            patient_id: personalInfo.id,
-            appointment_type: selectedType,
-            appointment_date: selectedDate,
-            queue_number: queueInfo.nextQueueNumber,
-            patient_notes: patientNotes.trim() || null,
-            status: 'pending'
-          }
-        ])
+        .insert(appointmentsToCreate)
         .select();
 
       if (error) {
@@ -217,30 +304,47 @@ const AppointmentBooking = ({ user }) => {
         throw error;
       }
 
-      // Log audit event for appointment booking
-      await logAuditEvent({
-        actionType: AUDIT_ACTIONS.APPOINTMENT_BOOKED,
-        resourceType: RESOURCE_TYPES.APPOINTMENT,
-        resourceId: data[0]?.id,
-        description: 'Appointment booked successfully',
-        details: {
-          appointment_id: data[0]?.id,
-          appointment_type: selectedType,
-          appointment_date: selectedDate,
-          queue_number: queueInfo.nextQueueNumber,
-          patient_id: personalInfo.id,
-          patient_name: personalInfo.name,
-          patient_notes: patientNotes.trim() || null,
-          status: 'pending'
-        }
+      // Log audit events for each appointment booking
+      const auditPromises = data.map(appointment => {
+        const serviceType = appointment.appointment_type;
+        const serviceQueueInfo = queueInfo.services?.find(info => info.serviceType === serviceType);
+        return logAuditEvent({
+          actionType: AUDIT_ACTIONS.APPOINTMENT_BOOKED,
+          resourceType: RESOURCE_TYPES.APPOINTMENT,
+          resourceId: appointment.id,
+          description: 'Appointment booked successfully',
+          details: {
+            appointment_id: appointment.id,
+            appointment_type: serviceType,
+            appointment_date: selectedDate,
+            queue_number: serviceQueueInfo?.nextQueueNumber || appointment.queue_number,
+            patient_id: patientId,
+            patient_name: patientName,
+            appointment_for: appointmentFor,
+            patient_notes: patientNotes.trim() || null,
+            status: 'approved',
+            psychometrician_id: assignedPsychometricianId
+          }
+        });
       });
 
-      setSuccess(`Appointment booked successfully! You are #${queueInfo.nextQueueNumber} in the queue for this service.`);
+      await Promise.all(auditPromises);
+
+      const serviceLabels = selectedTypes.map(type => {
+        const typeInfo = appointmentTypes.find(t => t.value === type);
+        return typeInfo?.label || type;
+      }).join(', ');
+
+      const queueNumbers = data.map(apt => `#${apt.queue_number}`).join(', ');
+      
+      setSuccess(`Successfully booked ${data.length} appointment(s)${appointmentFor === 'child' ? ' for ' + patientName : ''}! Services: ${serviceLabels}. Queue numbers: ${queueNumbers}`);
       
       // Reset form
-      setSelectedType('');
+      setSelectedTypes([]);
       setSelectedDate('');
       setPatientNotes('');
+      setAppointmentFor('me');
+      setSelectedChildId('');
       setQueueInfo({});
 
       // Refresh appointments
@@ -277,9 +381,41 @@ const AppointmentBooking = ({ user }) => {
     return maxDate.toISOString().split('T')[0];
   };
 
+  const fetchDisabledDates = async () => {
+    try {
+      const { data, error: fetchError } = await supabase
+        .from('disabled_dates')
+        .select('date, name')
+        .gte('date', new Date().toISOString().split('T')[0]); // Only get future dates
+
+      if (fetchError) {
+        // If table doesn't exist, just continue without disabled dates
+        if (fetchError.code === 'PGRST116' || fetchError.message?.includes('does not exist')) {
+          console.log('Disabled dates table not found, continuing without date restrictions');
+          return;
+        }
+        console.error('Error fetching disabled dates:', fetchError);
+        return;
+      }
+
+      setDisabledDates(data || []);
+    } catch (err) {
+      console.error('Error fetching disabled dates:', err);
+    }
+  };
+
   const isSunday = (dateString) => {
     const date = new Date(dateString);
     return date.getDay() === 0; // Sunday is 0
+  };
+
+  const isDisabledDate = (dateString) => {
+    return disabledDates.some(d => d.date === dateString);
+  };
+
+  const getDisabledDateName = (dateString) => {
+    const disabledDate = disabledDates.find(d => d.date === dateString);
+    return disabledDate ? (disabledDate.name || 'Holiday') : null;
   };
 
   const handleDateChange = (e) => {
@@ -287,6 +423,13 @@ const AppointmentBooking = ({ user }) => {
     
     if (selectedDateValue && isSunday(selectedDateValue)) {
       setError('Sorry, appointments cannot be booked on Sundays. Please select a different date.');
+      setSelectedDate('');
+      return;
+    }
+    
+    if (selectedDateValue && isDisabledDate(selectedDateValue)) {
+      const dateName = getDisabledDateName(selectedDateValue);
+      setError(`Sorry, appointments cannot be booked on ${dateName || 'this date'} (${selectedDateValue}). Please select a different date.`);
       setSelectedDate('');
       return;
     }
@@ -348,38 +491,144 @@ const AppointmentBooking = ({ user }) => {
                 </div>
               )}
 
-              {personalInfo && (
-                <div className="mb-3">
-                  <small className="text-muted">
-                    Booking appointment for: <strong>{personalInfo.name}</strong>
-                  </small>
-                </div>
-              )}
-
               <form onSubmit={handleSubmit}>
                 <div className="mb-4">
-                  <label htmlFor="appointmentType" className="form-label">
-                    <strong>Select Service Type</strong>
+                  <label className="form-label">
+                    <strong>Who is this appointment for?</strong>
                   </label>
-                  <select
-                    id="appointmentType"
-                    className="form-select"
-                    value={selectedType}
-                    onChange={(e) => setSelectedType(e.target.value)}
-                    required
-                  >
-                    <option value="">Choose a service...</option>
-                    {appointmentTypes.map(type => (
-                      <option key={type.value} value={type.value}>
-                        {type.label} (Max {type.maxSlots} slots/day)
-                      </option>
-                    ))}
-                  </select>
-                  
-                  {selectedType && (
+                  <div className="d-flex gap-3 mb-3">
+                    <div className="form-check">
+                      <input
+                        className="form-check-input"
+                        type="radio"
+                        name="appointmentFor"
+                        id="appointmentForMe"
+                        value="me"
+                        checked={appointmentFor === 'me'}
+                        onChange={(e) => {
+                          setAppointmentFor(e.target.value);
+                          setSelectedChildId('');
+                        }}
+                      />
+                      <label className="form-check-label" htmlFor="appointmentForMe">
+                        <FaUsers className="me-2" />
+                        For Me
+                      </label>
+                    </div>
+                    <div className="form-check">
+                      <input
+                        className="form-check-input"
+                        type="radio"
+                        name="appointmentFor"
+                        id="appointmentForChild"
+                        value="child"
+                        checked={appointmentFor === 'child'}
+                        onChange={(e) => setAppointmentFor(e.target.value)}
+                      />
+                      <label className="form-check-label" htmlFor="appointmentForChild">
+                        <FaChild className="me-2" />
+                        For My Child
+                      </label>
+                    </div>
+                  </div>
+
+                  {appointmentFor === 'child' && (
+                    <div className="mb-3">
+                      {childProfiles.length > 0 ? (
+                        <>
+                          <label htmlFor="childSelect" className="form-label">
+                            <strong>Select Child Profile</strong>
+                          </label>
+                          <select
+                            id="childSelect"
+                            className="form-select"
+                            value={selectedChildId}
+                            onChange={(e) => setSelectedChildId(e.target.value)}
+                            required
+                          >
+                            <option value="">Choose a child...</option>
+                            {childProfiles.map(child => (
+                              <option key={child.id} value={child.id}>
+                                {child.name} {child.age ? `(Age: ${child.age})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                          <small className="text-muted d-block mt-2">
+                            Don't see your child? <Link to="/dashboard">Add a child profile in your dashboard</Link>
+                          </small>
+                        </>
+                      ) : (
+                        <div className="alert alert-info">
+                          <FaExclamationTriangle className="me-2" />
+                          No child profiles found. Please <Link to="/dashboard">add a child profile in your dashboard</Link> first.
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {personalInfo && appointmentFor === 'me' && (
+                    <div className="mb-3">
+                      <small className="text-muted">
+                        Booking appointment for: <strong>{personalInfo.name}</strong>
+                      </small>
+                    </div>
+                  )}
+                </div>
+
+                <div className="mb-4">
+                  <label className="form-label">
+                    <strong>Select Service Type(s)</strong>
+                    <small className="text-muted ms-2">(You can select multiple services)</small>
+                  </label>
+                  <div className="border rounded p-3" style={{ maxHeight: '400px', overflowY: 'auto' }}>
+                    {appointmentTypes.map(type => {
+                      const isSelected = selectedTypes.includes(type.value);
+                      const serviceQueueInfo = queueInfo.services?.find(info => info.serviceType === type.value);
+                      const isAvailable = serviceQueueInfo?.isAvailable !== false;
+                      
+                      return (
+                        <div key={type.value} className="mb-3">
+                          <div className="form-check">
+                            <input
+                              className="form-check-input"
+                              type="checkbox"
+                              id={`service-${type.value}`}
+                              checked={isSelected}
+                              onChange={() => handleServiceToggle(type.value)}
+                              disabled={!isAvailable && selectedDate && !isSelected}
+                            />
+                            <label className="form-check-label" htmlFor={`service-${type.value}`} style={{ cursor: 'pointer', width: '100%' }}>
+                              <div className="d-flex justify-content-between align-items-start">
+                                <div>
+                                  <strong>{type.label}</strong>
+                                  <small className="text-muted d-block mt-1">{type.description}</small>
+                                </div>
+                                <div className="text-end ms-3">
+                                  <small className="text-muted">Max {type.maxSlots} slots/day</small>
+                                  {selectedDate && serviceQueueInfo && (
+                                    <div className="mt-1">
+                                      <small className={serviceQueueInfo.isAvailable ? 'text-success' : 'text-danger'}>
+                                        {serviceQueueInfo.isAvailable 
+                                          ? `Queue: #${serviceQueueInfo.nextQueueNumber} (${serviceQueueInfo.slotsRemaining} slots left)`
+                                          : 'Full'}
+                                      </small>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </label>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {selectedTypes.length > 0 && (
                     <div className="mt-2">
                       <small className="text-muted">
-                        {appointmentTypes.find(type => type.value === selectedType)?.description}
+                        Selected: {selectedTypes.map(type => {
+                          const typeInfo = appointmentTypes.find(t => t.value === type);
+                          return typeInfo?.label || type;
+                        }).join(', ')}
                       </small>
                     </div>
                   )}
@@ -401,22 +650,36 @@ const AppointmentBooking = ({ user }) => {
                   />
                   <small className="text-muted">
                    *This date may vary to the availability of the staff/ center please wait for the email or call<br/>
-                   *Sundays are not available for appointment booking
+                   *Sundays are not available for appointment booking<br/>
+                   *Holidays and other disabled dates are not available for booking
                   </small>
                 </div>
 
-                {queueInfo.nextQueueNumber && (
+                {queueInfo.services && queueInfo.services.length > 0 && (
                   <div className="alert alert-info">
                     <h6>Queue Information</h6>
-                    <p className="mb-2">
-                      <strong>Your queue number will be: #{queueInfo.nextQueueNumber}</strong>
-                    </p>
-                    <p className="mb-0">
-                      Slots remaining: {queueInfo.slotsRemaining} / {queueInfo.maxSlots}
-                    </p>
-                    {!queueInfo.isAvailable && (
-                      <p className="text-danger mb-0">
-                        <strong>No more slots available for this date and service!</strong>
+                    {queueInfo.services.map(serviceInfo => {
+                      const typeInfo = appointmentTypes.find(t => t.value === serviceInfo.serviceType);
+                      return (
+                        <div key={serviceInfo.serviceType} className="mb-2 pb-2 border-bottom">
+                          <strong>{typeInfo?.label || serviceInfo.serviceType}</strong>
+                          <p className="mb-1">
+                            Your queue number will be: <strong>#{serviceInfo.nextQueueNumber}</strong>
+                          </p>
+                          <p className="mb-0">
+                            Slots remaining: {serviceInfo.slotsRemaining} / {serviceInfo.maxSlots}
+                          </p>
+                          {!serviceInfo.isAvailable && (
+                            <p className="text-danger mb-0">
+                              <strong>No more slots available for this service!</strong>
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {!queueInfo.allAvailable && (
+                      <p className="text-danger mb-0 mt-2">
+                        <strong>Some selected services are full. Please remove them or select a different date.</strong>
                       </p>
                     )}
                   </div>
@@ -440,15 +703,15 @@ const AppointmentBooking = ({ user }) => {
                   <button
                     type="submit"
                     className="btn btn-primary"
-                    disabled={submitting || !queueInfo.isAvailable || !personalInfo}
+                    disabled={submitting || !queueInfo.allAvailable || !personalInfo || selectedTypes.length === 0 || (appointmentFor === 'child' && !selectedChildId)}
                   >
                     {submitting ? (
                       <>
                         <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
-                        Booking Appointment...
+                        Booking Appointment{selectedTypes.length > 1 ? 's' : ''}...
                       </>
                     ) : (
-                      'Book Appointment'
+                      `Book Appointment${selectedTypes.length > 1 ? 's' : ''} (${selectedTypes.length})`
                     )}
                   </button>
                 </div>
@@ -471,9 +734,6 @@ const AppointmentBooking = ({ user }) => {
                         <h6 className="mb-1">
                           {appointmentTypes.find(type => type.value === appointment.appointment_type)?.label}
                         </h6>
-                        <span className={`badge ${getStatusBadge(appointment.status)}`}>
-                          {appointment.status.charAt(0).toUpperCase() + appointment.status.slice(1)}
-                        </span>
                       </div>
                       <p className="mb-1">
                         <FaCalendarAlt className="me-1" />
@@ -502,10 +762,10 @@ const AppointmentBooking = ({ user }) => {
             <div className="card-body">
               <ul className="list-unstyled">
                 <li className="mb-2">
-                  <small>• Appointments are subject to approval by our psychometricians</small>
+                  <small>• Appointments are automatically approved upon booking, subject to staff and center availability</small>
                 </li>
                 <li className="mb-2">
-                  <small>• You'll receive a notification once your appointment is approved</small>
+                  <small>• You'll receive a notification if your appointment needs to be rescheduled</small>
                 </li>
                 <li className="mb-2">
                   <small>• Please arrive 15 minutes before your scheduled time</small>
@@ -518,6 +778,99 @@ const AppointmentBooking = ({ user }) => {
           </div>
         </div>
       </div>
+      
+      <style jsx>{`
+        /* Book Appointment - #bd7880 palette */
+        .btn-primary {
+          background: linear-gradient(135deg, #c98a90 0%, #bd7880 100%);
+          border: none;
+          color: white;
+          font-weight: 600;
+          transition: all 0.3s ease;
+        }
+        
+        .btn-primary:hover:not(:disabled) {
+          background: linear-gradient(135deg, #bd7880 0%, #a86b71 100%);
+          transform: translateY(-1px);
+          box-shadow: 0 4px 12px rgba(189, 120, 128, 0.45);
+          color: white;
+        }
+        
+        .btn-primary:active:not(:disabled) {
+          background: linear-gradient(135deg, #bd7880 0%, #a86b71 100%);
+          transform: translateY(0);
+        }
+        
+        .btn-primary:focus {
+          box-shadow: 0 0 0 0.2rem rgba(189, 120, 128, 0.35);
+        }
+        
+        .btn-primary:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+        }
+        
+        .btn-outline-primary {
+          border-color: #bd7880;
+          color: #bd7880;
+        }
+        
+        .btn-outline-primary:hover {
+          background: linear-gradient(135deg, #c98a90 0%, #bd7880 100%);
+          border-color: #bd7880;
+          color: white;
+        }
+        
+        .text-primary {
+          color: #bd7880 !important;
+        }
+        
+        .spinner-border.text-primary {
+          color: #bd7880 !important;
+        }
+        
+        /* Card header styling - #bd7880 */
+        .card-header {
+          background: linear-gradient(135deg, #d49a9f 0%, #bd7880 100%);
+          color: white;
+          border-bottom: none;
+        }
+        
+        .card-header h4,
+        .card-header h5,
+        .card-header h6 {
+          color: white;
+        }
+        
+        /* Alert info styling - #bd7880 */
+        .alert-info {
+          background: linear-gradient(135deg, #f5e8e9 0%, #f0e2e4 100%);
+          border-color: #bd7880;
+          color: #5c3d42;
+        }
+        
+        .alert-info h6 {
+          color: #5c3d42;
+        }
+        
+        /* Appointment item styling - #bd7880 */
+        .appointment-item {
+          border-color: rgba(189, 120, 128, 0.35) !important;
+          transition: all 0.3s ease;
+        }
+        
+        .appointment-item:hover {
+          border-color: #bd7880 !important;
+          box-shadow: 0 2px 8px rgba(189, 120, 128, 0.25);
+        }
+        
+        /* Form control focus - #bd7880 */
+        .form-control:focus,
+        .form-select:focus {
+          border-color: #bd7880;
+          box-shadow: 0 0 0 0.2rem rgba(189, 120, 128, 0.25);
+        }
+      `}</style>
     </div>
   );
 };

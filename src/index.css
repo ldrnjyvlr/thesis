@@ -73,6 +73,48 @@ code {
   font-family: 'Arial', sans-serif;
 }
 
+/* Psychological Tests accent color #bd7880 */
+.psychological-tests-page .btn-primary {
+  background-color: #bd7880;
+  border-color: #bd7880;
+}
+.psychological-tests-page .btn-primary:hover {
+  background-color: #c98a92;
+  border-color: #c98a92;
+}
+.psychological-tests-page .form-control:focus {
+  border-color: #bd7880;
+  box-shadow: 0 0 0 0.25rem rgba(189, 120, 128, 0.25);
+}
+
+/* Psychotherapy Sessions accent color #bd7880 */
+.psychotherapy-page .btn-primary {
+  background-color: #bd7880;
+  border-color: #bd7880;
+}
+.psychotherapy-page .btn-primary:hover {
+  background-color: #c98a92;
+  border-color: #c98a92;
+}
+.psychotherapy-page .form-control:focus {
+  border-color: #bd7880;
+  box-shadow: 0 0 0 0.25rem rgba(189, 120, 128, 0.25);
+}
+
+/* ABA Therapy Sessions accent color #bd7880 */
+.aba-therapy-page .btn-primary {
+  background-color: #bd7880;
+  border-color: #bd7880;
+}
+.aba-therapy-page .btn-primary:hover {
+  background-color: #c98a92;
+  border-color: #c98a92;
+}
+.aba-therapy-page .form-control:focus {
+  border-color: #bd7880;
+  box-shadow: 0 0 0 0.25rem rgba(189, 120, 128, 0.25);
+}
+
 /* Card styles */
 .card {
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);

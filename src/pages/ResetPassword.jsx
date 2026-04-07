@@ -49,8 +49,8 @@ const ResetPassword = () => {
   }, [searchParams]);
 
   const validatePassword = (password) => {
-    if (password.length < 12) {
-      return 'Password must be at least 12 characters long';
+    if (password.length < 6) {
+      return 'Password must be at least 6 characters long';
     }
     if (!/(?=.*[a-z])/.test(password)) {
       return 'Password must contain at least one lowercase letter';
@@ -181,7 +181,7 @@ const ResetPassword = () => {
           <div className="alert alert-info">
             <i className="fas fa-info-circle me-2"></i>
             <small>
-              Password must be at least 12 characters long and contain at least one uppercase letter, 
+              Password must be at least 6 characters long and contain at least one uppercase letter, 
               one lowercase letter, one number, and one special character.
             </small>
           </div>

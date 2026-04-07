@@ -213,7 +213,7 @@ const AuditLogsAdmin = ({ userRole }) => {
           <div
             className="card h-100 shadow border-0"
             style={{
-              background: 'linear-gradient(135deg, #ff6b6b 60%, #ff9068 100%)',
+              background: '#bd7880',
               color: '#fff',
               borderRadius: '1rem',
               minHeight: 140,
@@ -233,11 +233,11 @@ const AuditLogsAdmin = ({ userRole }) => {
                     marginRight: 16
                   }}
                 >
-                  <FaChartLine size={28} />
+                  <FaChartLine size={28} style={{ color: '#fff' }} />
                 </div>
                 <div>
-                  <h6 className="card-title mb-1" style={{ fontWeight: 600, letterSpacing: 1 }}>Total Actions</h6>
-                  <h3 className="mb-0" style={{ fontWeight: 700 }}>{statistics.totalActions.toLocaleString()}</h3>
+                  <h6 className="card-title mb-1" style={{ fontWeight: 600, letterSpacing: 1, color: '#fff' }}>Total Actions</h6>
+                  <h3 className="mb-0" style={{ fontWeight: 700, color: '#fff' }}>{statistics.totalActions.toLocaleString()}</h3>
                 </div>
               </div>
             </div>
@@ -247,7 +247,7 @@ const AuditLogsAdmin = ({ userRole }) => {
           <div
             className="card h-100 shadow border-0"
             style={{
-              background: 'linear-gradient(135deg, #ff9068 60%, #ffcc70 100%)',
+              background: '#bd7880',
               color: '#fff',
               borderRadius: '1rem',
               minHeight: 140,
@@ -267,11 +267,11 @@ const AuditLogsAdmin = ({ userRole }) => {
                     marginRight: 16
                   }}
                 >
-                  <FaUsers size={28} />
+                  <FaUsers size={28} style={{ color: '#fff' }} />
                 </div>
                 <div>
-                  <h6 className="card-title mb-1" style={{ fontWeight: 600, letterSpacing: 1 }}>Active Users</h6>
-                  <h3 className="mb-0" style={{ fontWeight: 700 }}>{statistics.totalUsers}</h3>
+                  <h6 className="card-title mb-1" style={{ fontWeight: 600, letterSpacing: 1, color: '#fff' }}>Active Users</h6>
+                  <h3 className="mb-0" style={{ fontWeight: 700, color: '#fff' }}>{statistics.totalUsers}</h3>
                 </div>
               </div>
             </div>
@@ -281,7 +281,7 @@ const AuditLogsAdmin = ({ userRole }) => {
           <div
             className="card h-100 shadow border-0"
             style={{
-              background: 'linear-gradient(135deg, #ffcc70 60%, #ffd89b 100%)',
+              background: '#bd7880',
               color: '#fff',
               borderRadius: '1rem',
               minHeight: 140,
@@ -301,11 +301,11 @@ const AuditLogsAdmin = ({ userRole }) => {
                     marginRight: 16
                   }}
                 >
-                  <FaCheckCircle size={28} />
+                  <FaCheckCircle size={28} style={{ color: '#fff' }} />
                 </div>
                 <div>
-                  <h6 className="card-title mb-1" style={{ fontWeight: 600, letterSpacing: 1 }}>Total Logins</h6>
-                  <h3 className="mb-0" style={{ fontWeight: 700 }}>{statistics.loginCount.toLocaleString()}</h3>
+                  <h6 className="card-title mb-1" style={{ fontWeight: 600, letterSpacing: 1, color: '#fff' }}>Total Logins</h6>
+                  <h3 className="mb-0" style={{ fontWeight: 700, color: '#fff' }}>{statistics.loginCount.toLocaleString()}</h3>
                 </div>
               </div>
             </div>
@@ -315,7 +315,7 @@ const AuditLogsAdmin = ({ userRole }) => {
           <div
             className="card h-100 shadow border-0"
             style={{
-              background: 'linear-gradient(135deg, #ff6b6b 40%, #ff9068 80%)',
+              background: '#bd7880',
               color: '#fff',
               borderRadius: '1rem',
               minHeight: 140,
@@ -335,11 +335,11 @@ const AuditLogsAdmin = ({ userRole }) => {
                     marginRight: 16
                   }}
                 >
-                  <FaTimesCircle size={28} />
+                  <FaTimesCircle size={28} style={{ color: '#fff' }} />
                 </div>
                 <div>
-                  <h6 className="card-title mb-1" style={{ fontWeight: 600, letterSpacing: 1 }}>Failed Actions</h6>
-                  <h3 className="mb-0" style={{ fontWeight: 700 }}>{statistics.failedActions}</h3>
+                  <h6 className="card-title mb-1" style={{ fontWeight: 600, letterSpacing: 1, color: '#fff' }}>Failed Actions</h6>
+                  <h3 className="mb-0" style={{ fontWeight: 700, color: '#fff' }}>{statistics.failedActions}</h3>
                 </div>
               </div>
             </div>
@@ -355,12 +355,12 @@ const AuditLogsAdmin = ({ userRole }) => {
         borderRadius: '1.5rem',
         background: 'rgba(255, 255, 255, 0.95)',
         backdropFilter: 'blur(10px)',
-        boxShadow: '0 4px 24px rgba(255, 107, 107, 0.15)'
+        boxShadow: '0 4px 24px rgba(189, 120, 128, 0.15)'
       }}>
         <div 
           className="card-header"
           style={{
-            background: 'linear-gradient(90deg, #ff6b6b 0%, #ff9068 100%)',
+            background: '#bd7880',
             color: '#fff',
             borderBottom: 'none',
             borderRadius: '1.5rem 1.5rem 0 0',
@@ -377,9 +377,9 @@ const AuditLogsAdmin = ({ userRole }) => {
               width: 32,
               height: 32,
               marginRight: 12,
-              boxShadow: '0 2px 8px rgba(255, 107, 107, 0.2)'
+              boxShadow: '0 2px 8px rgba(189, 120, 128, 0.2)'
             }}>
-              <FaFilter style={{ color: '#ff6b6b', fontSize: 16 }} />
+              <FaFilter style={{ color: '#fff', fontSize: 16 }} />
             </span>
             Filters
           </h6>
@@ -477,7 +477,7 @@ const AuditLogsAdmin = ({ userRole }) => {
               <button 
                 className="btn btn-sm me-2"
                 style={{
-                  background: 'linear-gradient(45deg, #ff6b6b, #ff9068)',
+                  background: '#bd7880',
                   border: 'none',
                   color: 'white',
                   borderRadius: '15px',
@@ -491,7 +491,7 @@ const AuditLogsAdmin = ({ userRole }) => {
               <button 
                 className="btn btn-sm me-2"
                 style={{
-                  background: 'linear-gradient(45deg, #ff9068, #ffcc70)',
+                  background: '#bd7880',
                   border: 'none',
                   color: 'white',
                   borderRadius: '15px',
@@ -618,7 +618,7 @@ const AuditLogsAdmin = ({ userRole }) => {
                 type="button" 
                 className="btn"
                 style={{
-                  background: 'linear-gradient(45deg, #ff6b6b, #ff9068)',
+                  background: '#bd7880',
                   border: 'none',
                   color: 'white',
                   borderRadius: '15px',
@@ -656,10 +656,10 @@ const AuditLogsAdmin = ({ userRole }) => {
               <div className="d-flex justify-content-between align-items-center">
                 <div className="d-flex align-items-center">
                   <div className="me-3 p-3 rounded-circle" style={{
-                    background: 'linear-gradient(45deg, #ff6b6b, #ff9068)',
+                    background: '#bd7880',
                     color: 'white'
                   }}>
-                    <FaShieldAlt size={24} />
+                    <FaShieldAlt size={24} style={{ color: '#fff' }} />
                   </div>
                   <div>
                     <h2 className="mb-1 fw-bold text-dark">Audit Logs & Security Monitoring</h2>
@@ -668,7 +668,7 @@ const AuditLogsAdmin = ({ userRole }) => {
                 </div>
                 <div className="d-flex align-items-center">
                   <span className="badge me-2" style={{
-                    background: 'linear-gradient(45deg, #ff6b6b, #ff9068)',
+                    background: '#bd7880',
                     color: 'white',
                     borderRadius: '15px',
                     padding: '8px 16px'
@@ -679,7 +679,7 @@ const AuditLogsAdmin = ({ userRole }) => {
                   <button 
                     className="btn shadow-sm"
                     style={{
-                      background: 'linear-gradient(45deg, #ff6b6b, #ff9068)',
+                      background: '#bd7880',
                       border: 'none',
                       color: 'white',
                       borderRadius: '15px',
@@ -693,7 +693,7 @@ const AuditLogsAdmin = ({ userRole }) => {
                     }}
                     onMouseEnter={(e) => {
                       e.target.style.transform = 'translateY(-2px)';
-                      e.target.style.boxShadow = '0 8px 25px rgba(255, 107, 107, 0.4)';
+                      e.target.style.boxShadow = '0 8px 25px rgba(189, 120, 128, 0.4)';
                     }}
                     onMouseLeave={(e) => {
                       e.target.style.transform = 'translateY(0px)';
@@ -723,19 +723,19 @@ const AuditLogsAdmin = ({ userRole }) => {
         borderRadius: '1.5rem',
         background: 'rgba(255, 255, 255, 0.95)',
         backdropFilter: 'blur(10px)',
-        boxShadow: '0 4px 24px rgba(255, 107, 107, 0.15)'
+        boxShadow: '0 4px 24px rgba(189, 120, 128, 0.15)'
       }}>
         <div 
           className="card-header d-flex justify-content-between align-items-center"
           style={{
-            background: 'linear-gradient(90deg, #ff6b6b 0%, #ff9068 100%)',
+            background: '#bd7880',
             color: '#fff',
             borderBottom: 'none',
             borderRadius: '1.5rem 1.5rem 0 0',
             padding: '1.5rem 2rem'
           }}
         >
-          <h5 className="mb-0 d-flex align-items-center" style={{ fontWeight: 800, letterSpacing: 1 }}>
+          <h5 className="mb-0 d-flex align-items-center" style={{ fontWeight: 800, letterSpacing: 1, color: '#fff' }}>
             <span style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -745,9 +745,9 @@ const AuditLogsAdmin = ({ userRole }) => {
               width: 32,
               height: 32,
               marginRight: 12,
-              boxShadow: '0 2px 8px rgba(255, 107, 107, 0.2)'
+              boxShadow: '0 2px 8px rgba(189, 120, 128, 0.2)'
             }}>
-              <FaShieldAlt style={{ color: '#ff6b6b', fontSize: 16 }} />
+              <FaShieldAlt style={{ color: '#bd7880', fontSize: 16 }} />
             </span>
             Audit Logs ({totalCount.toLocaleString()} total)
           </h5>
@@ -807,7 +807,7 @@ const AuditLogsAdmin = ({ userRole }) => {
                       </td>
                       <td>
                         <span className="badge" style={{
-                          background: 'linear-gradient(45deg, #ff6b6b, #ff9068)',
+                          background: '#bd7880',
                           color: 'white',
                           fontWeight: '600'
                         }}>{log.action_type}</span>
@@ -840,7 +840,7 @@ const AuditLogsAdmin = ({ userRole }) => {
                         <button
                           className="btn btn-sm"
                           style={{
-                            background: 'linear-gradient(45deg, #ff6b6b, #ff9068)',
+                            background: '#bd7880',
                             border: 'none',
                             color: 'white',
                             borderRadius: '15px',
@@ -875,7 +875,7 @@ const AuditLogsAdmin = ({ userRole }) => {
                 <button 
                   className="btn btn-sm"
                   style={{
-                    background: 'linear-gradient(45deg, #ff9068, #ffcc70)',
+                    background: '#bd7880',
                     border: 'none',
                     color: 'white',
                     borderRadius: '15px',
@@ -908,7 +908,7 @@ const AuditLogsAdmin = ({ userRole }) => {
                   <button
                     className="page-link"
                     style={{
-                      background: currentPage === 1 ? '#f8f9fa' : 'linear-gradient(45deg, #ff6b6b, #ff9068)',
+                      background: currentPage === 1 ? '#f8f9fa' : '#bd7880',
                       color: currentPage === 1 ? '#6c757d' : 'white',
                       border: 'none',
                       borderRadius: '15px',
@@ -934,9 +934,9 @@ const AuditLogsAdmin = ({ userRole }) => {
                       <button
                         className="page-link"
                         style={{
-                          background: currentPage === pageNumber ? 'linear-gradient(45deg, #ff6b6b, #ff9068)' : 'white',
-                          color: currentPage === pageNumber ? 'white' : '#ff6b6b',
-                          border: '1px solid #ff6b6b',
+                          background: currentPage === pageNumber ? '#bd7880' : 'white',
+                          color: currentPage === pageNumber ? 'white' : '#2c3e50',
+                          border: '1px solid #bd7880',
                           borderRadius: '15px',
                           fontWeight: '600',
                           margin: '0 2px'
@@ -953,7 +953,7 @@ const AuditLogsAdmin = ({ userRole }) => {
                   <button
                     className="page-link"
                     style={{
-                      background: currentPage === totalPages ? '#f8f9fa' : 'linear-gradient(45deg, #ff6b6b, #ff9068)',
+                      background: currentPage === totalPages ? '#f8f9fa' : '#bd7880',
                       color: currentPage === totalPages ? '#6c757d' : 'white',
                       border: 'none',
                       borderRadius: '15px',

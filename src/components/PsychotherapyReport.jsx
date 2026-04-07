@@ -113,7 +113,7 @@ const PsychotherapyReport = ({ sessionData, onClose }) => {
     if (typeof sessionData.progress === 'string') {
       // Handle old string format
       return sessionData.progress || 'No progress recorded';
-    } else if (typeof sessionData.progress === 'object') {
+    } else if (typeof sessionData.progress === 'object' && sessionData.progress !== null) {
       // Handle new object format
       return (
         <div>
@@ -130,7 +130,7 @@ const PsychotherapyReport = ({ sessionData, onClose }) => {
               ></div>
             ))}
           </div>
-          <p>{sessionData.progress.notes || 'No additional notes recorded'}</p>
+          <p>{typeof sessionData.progress.notes === 'string' ? (sessionData.progress.notes || 'No additional notes recorded') : 'No additional notes recorded'}</p>
         </div>
       );
     }
@@ -142,7 +142,7 @@ const PsychotherapyReport = ({ sessionData, onClose }) => {
     if (typeof sessionData.observations === 'string') {
       // Handle old string format
       return sessionData.observations || 'No observations recorded';
-    } else if (typeof sessionData.observations === 'object') {
+    } else if (typeof sessionData.observations === 'object' && sessionData.observations !== null) {
       // Handle new object format with table
       return (
         <table className="table table-bordered">

@@ -54,6 +54,7 @@ const ClientProfile = () => {
         <div className="card-body">
           <div className="row">
             <div className="col-md-6">
+              <p><strong>Reference Number:</strong> {profile.reference_number || '—'}</p>
               <p><strong>Name:</strong> {profile.name || '—'}</p>
               <p><strong>Age:</strong> {profile.age ?? '—'}</p>
               <p><strong>Sex:</strong> {profile.sex || '—'}</p>

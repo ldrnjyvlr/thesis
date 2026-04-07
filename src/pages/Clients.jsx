@@ -14,7 +14,7 @@ const Clients = () => {
         setLoading(true);
         const { data, error } = await supabase
           .from('personal_info')
-          .select('id, name, age, sex')
+          .select('id, name, age, sex, reference_number')
           .order('name', { ascending: true });
         if (error) throw error;
         setPatients(data || []);
@@ -31,27 +31,31 @@ const Clients = () => {
     const q = query.trim().toLowerCase();
     const base = !q
       ? patients
-      : patients.filter(p => (p.name || '').toLowerCase().includes(q) || String(p.id).includes(q));
+      : patients.filter(p => 
+          (p.name || '').toLowerCase().includes(q) || 
+          String(p.id).includes(q) ||
+          (p.reference_number || '').toLowerCase().includes(q)
+        );
     return [...base].sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
   }, [patients, query]);
 
   return (
-    <div className="container-fluid">
-      <div className="card mb-3">
+    <div className="container-fluid clients-page-psychologist">
+      <div className="card mb-3 clients-page-card">
         <div className="card-body">
           <input
             type="text"
             className="form-control"
-            placeholder="Search by name or ID"
+            placeholder="Search by name, ID, or reference number"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
       </div>
 
-      <div className="card">
-        <div className="card-header">
-          <h5 className="mb-0">Clients</h5>
+      <div className="card clients-page-card">
+        <div className="card-header clients-page-header">
+          <h5 className="mb-0 clients-page-title">Clients</h5>
         </div>
         <div className="card-body">
           {loading ? (
@@ -79,9 +83,9 @@ const Clients = () => {
                 };
 
                 return (
-                  <div key={p.id} className="client-item" role="button" onClick={() => navigate(`/clients/${p.id}`)}>
+                  <div key={p.id} className="client-item clients-page-item" role="button" onClick={() => navigate(`/clients/${p.id}`)}>
                     <div className="client-avatar">
-                      <div className="avatar-icon">
+                      <div className="avatar-icon clients-page-avatar">
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                           <path d="M12 12C14.7614 12 17 9.76142 17 7C17 4.23858 14.7614 2 12 2C9.23858 2 7 4.23858 7 7C7 9.76142 9.23858 12 12 12Z" fill="white"/>
                           <path d="M12 14C7.58172 14 4 17.5817 4 22H20C20 17.5817 16.4183 14 12 14Z" fill="white"/>
@@ -90,6 +94,7 @@ const Clients = () => {
                     </div>
                     <div className="client-info">
                       <div className="client-name">{formatName(p.name)}</div>
+                      <div className="client-reference">Ref: {p.reference_number || 'N/A'}</div>
                     </div>
                   </div>
                 );

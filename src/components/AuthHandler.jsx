@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { useNavigate } from 'react-router-dom';
 import { useAuditLogger, AUDIT_ACTIONS } from '../utils/auditLogger';
+import { sendReferenceEmail } from '../utils/sendReferenceEmail';
 /**
  * This component handles authentication events and performs additional operations
  * required for new users, such as creating patient profiles automatically.
@@ -15,7 +16,9 @@ const AuthHandler = ({ children, userRole }) => {
     // Set up auth state change listener
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, session) => {
-        console.log('Auth state changed:', event);
+        console.log('AuthHandler - Auth state changed:', event);
+        console.log('Session user:', session?.user?.email);
+        console.log('Email confirmed:', session?.user?.email_confirmed_at);
         
         if (event === 'SIGNED_IN') {
           // User just signed in - ensure their records are properly set up
@@ -31,9 +34,69 @@ const AuthHandler = ({ children, userRole }) => {
             await handleUserUpdate(session.user);
             setIsProcessing(false);
           }
+        } else if (event === 'TOKEN_REFRESHED') {
+          // Sometimes email confirmation happens during token refresh
+          if (session?.user && (session.user.email_confirmed_at || session.user.confirmed_at)) {
+            console.log('Email confirmed detected in TOKEN_REFRESHED event');
+            setIsProcessing(true);
+            await handleUserUpdate(session.user);
+            setIsProcessing(false);
+          }
         }
       }
     );
+
+    // Also check on mount if user is already verified (with a delay to ensure everything is loaded)
+    // Note: This runs in the background and won't block the app if email sending fails
+    const checkExistingUser = async () => {
+      try {
+        // Wait a bit for the app to initialize
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.user && (session.user.email_confirmed_at || session.user.confirmed_at)) {
+          console.log('Checking existing verified user on mount:', session.user.email);
+          await ensureUserRecord(session.user);
+          const role = await ensureUserRole(session.user);
+          if (role === 'patient') {
+            const referenceNumber = await ensurePatientInfo(session.user);
+            if (referenceNumber) {
+              // Try to send email, but don't fail if Edge Function isn't deployed
+              // This is a non-blocking operation
+              console.log('Attempting to send reference number email for existing verified user:', referenceNumber);
+              try {
+                const emailResult = await sendReferenceEmail(session.user.email, referenceNumber);
+                if (emailResult.success) {
+                  console.log('✅ Reference number email sent successfully on mount');
+                } else {
+                  if (emailResult.needsDeployment) {
+                    console.warn('⚠️ Edge Function not deployed. Email not sent. Reference number:', referenceNumber);
+                    console.warn('📖 See EDGE_FUNCTION_DEPLOYMENT.md for deployment instructions.');
+                  } else {
+                    console.warn('⚠️ Failed to send reference number email:', emailResult.error);
+                  }
+                }
+              } catch (emailError) {
+                // Don't throw - this is a non-critical operation
+                console.warn('⚠️ Email sending failed (non-critical):', emailError.message);
+                console.warn('📖 Reference number is:', referenceNumber);
+                console.warn('📖 See EDGE_FUNCTION_DEPLOYMENT.md to enable email sending.');
+              }
+            } else {
+              console.log('No reference number found for existing verified user');
+            }
+          }
+        }
+      } catch (error) {
+        // Don't let this break the app
+        console.error('Error checking existing user (non-critical):', error);
+      }
+    };
+    
+    // Run in background, don't await
+    checkExistingUser().catch(err => {
+      console.warn('Background check failed (non-critical):', err);
+    });
 
     // Cleanup listener on unmount
     return () => {
@@ -44,6 +107,9 @@ const AuthHandler = ({ children, userRole }) => {
   // Handle user sign in
   const handleUserSignIn = async (authUser) => {
     try {
+      console.log('handleUserSignIn called for:', authUser.email);
+      console.log('Email confirmed:', authUser.email_confirmed_at, 'Confirmed:', authUser.confirmed_at);
+      
       // 1. Check if the user exists in the users table
       await ensureUserRecord(authUser);
       
@@ -52,7 +118,36 @@ const AuthHandler = ({ children, userRole }) => {
       
       // 3. Only create patient info if the user is actually a patient
       if (role === 'patient') {
-        await ensurePatientInfo(authUser);
+        const referenceNumber = await ensurePatientInfo(authUser);
+        
+        // Check if email is confirmed and send reference number email
+        // This handles the case where user verifies email and signs in
+        // Email sending is non-blocking - app continues even if it fails
+        if ((authUser.email_confirmed_at || authUser.confirmed_at) && referenceNumber) {
+          console.log('Email confirmed on sign in. Reference number:', referenceNumber);
+          // Send email in background, don't block the flow
+          sendReferenceEmail(authUser.email, referenceNumber)
+            .then(emailResult => {
+              if (emailResult.success) {
+                console.log('✅ Reference number email sent successfully on sign in');
+              } else {
+                if (emailResult.needsDeployment) {
+                  console.warn('⚠️ Edge Function not deployed. Email not sent.');
+                  console.warn('📖 See EDGE_FUNCTION_DEPLOYMENT.md for deployment instructions.');
+                } else {
+                  console.warn('⚠️ Failed to send reference number email:', emailResult.error);
+                }
+              }
+            })
+            .catch(emailError => {
+              // Don't throw - this is non-critical
+              console.warn('⚠️ Email sending failed (non-critical):', emailError.message);
+            });
+        } else if (!authUser.email_confirmed_at && !authUser.confirmed_at) {
+          console.log('Email not yet confirmed, skipping email send');
+        } else if (!referenceNumber) {
+          console.log('No reference number available yet, skipping email send');
+        }
       } else {
         console.log(`User is ${role}, skipping patient info creation`);
       }
@@ -67,8 +162,13 @@ const AuthHandler = ({ children, userRole }) => {
   // Handle user update (like email confirmation)
   const handleUserUpdate = async (authUser) => {
     try {
-      // Similar to sign in, but we'll check specifically after email confirmation
-      if (authUser.email_confirmed_at && authUser.confirmed_at) {
+      console.log('handleUserUpdate called for:', authUser.email);
+      console.log('Email confirmed:', authUser.email_confirmed_at, 'Confirmed:', authUser.confirmed_at);
+      
+      // Check if email was just confirmed (either field can indicate confirmation)
+      const isEmailConfirmed = authUser.email_confirmed_at || authUser.confirmed_at;
+      
+      if (isEmailConfirmed) {
         console.log('User confirmed email:', authUser.email);
         
         // Ensure all required records exist
@@ -77,8 +177,42 @@ const AuthHandler = ({ children, userRole }) => {
         
         // Only create patient info if user is a patient
         if (role === 'patient') {
-          await ensurePatientInfo(authUser);
+          const referenceNumber = await ensurePatientInfo(authUser);
+          
+          console.log('Reference number retrieved:', referenceNumber);
+          
+          // If reference number was just created or exists, try to send email
+          // Email sending is non-blocking - app continues even if it fails
+          if (referenceNumber) {
+            console.log('Reference number retrieved:', referenceNumber);
+            // Send email in background, don't block the flow
+            sendReferenceEmail(authUser.email, referenceNumber)
+              .then(emailResult => {
+                if (emailResult.success) {
+                  console.log('✅ Reference number email sent successfully');
+                } else {
+                  if (emailResult.needsDeployment) {
+                    console.warn('⚠️ Edge Function not deployed. Email not sent.');
+                    console.warn('📖 Reference number:', referenceNumber);
+                    console.warn('📖 See EDGE_FUNCTION_DEPLOYMENT.md for deployment instructions.');
+                  } else {
+                    console.warn('⚠️ Failed to send reference number email:', emailResult.error);
+                  }
+                }
+              })
+              .catch(emailError => {
+                // Don't throw - this is non-critical
+                console.warn('⚠️ Email sending failed (non-critical):', emailError.message);
+                console.warn('📖 Reference number is:', referenceNumber);
+              });
+          } else {
+            console.warn('No reference number found for patient:', authUser.email);
+          }
+        } else {
+          console.log(`User is ${role}, skipping reference number email`);
         }
+      } else {
+        console.log('Email not confirmed yet in USER_UPDATED event');
       }
     } catch (error) {
       console.error('Error in handleUserUpdate:', error);
@@ -102,12 +236,29 @@ const AuthHandler = ({ children, userRole }) => {
 
       // If user doesn't exist, create one
       if (!existingUser) {
+        const metadata = authUser.user_metadata || {};
+        const firstName = (metadata.first_name || '').trim();
+        const middleName = (metadata.middle_name || '').trim();
+        const lastName = (metadata.last_name || '').trim();
+
+        let normalizedFullName = metadata.full_name || authUser.email.split('@')[0];
+
+        // Prefer structured name parts when available
+        if (firstName || middleName || lastName) {
+          const firstMiddle = middleName ? `${firstName} ${middleName}`.trim() : firstName;
+          if (lastName && firstMiddle) {
+            normalizedFullName = `${lastName}, ${firstMiddle}`;
+          } else {
+            normalizedFullName = [lastName, firstName, middleName].filter(Boolean).join(' ');
+          }
+        }
+
         const { error } = await supabase
           .from('users')
           .insert([
             {
               id: authUser.id,
-              full_name: authUser.user_metadata?.full_name || authUser.email.split('@')[0],
+              full_name: normalizedFullName,
               email: authUser.email,
               avatar_url: authUser.user_metadata?.avatar_url || null,
               created_at: new Date(),
@@ -211,7 +362,7 @@ const AuthHandler = ({ children, userRole }) => {
       // Only proceed if user is confirmed to be a patient
       if (roleData.role !== 'patient') {
         console.log(`User is ${roleData.role}, not creating patient info`);
-        return;
+        return null;
       }
 
       // Check if personal_info already exists
@@ -228,18 +379,32 @@ const AuthHandler = ({ children, userRole }) => {
 
       // If personal_info doesn't exist, create it
       if (!existingInfo) {
-        const fullName = authUser.user_metadata?.full_name || authUser.email.split('@')[0];
-        const nameParts = fullName.split(' ');
-        let formattedName = fullName;
+        const metadata = authUser.user_metadata || {};
+        const firstName = (metadata.first_name || '').trim();
+        const middleName = (metadata.middle_name || '').trim();
+        const lastName = (metadata.last_name || '').trim();
 
-        // Format name as "Last, First Middle" if possible
-        if (nameParts.length > 1) {
-          const lastName = nameParts[nameParts.length - 1];
-          const firstMiddle = nameParts.slice(0, nameParts.length - 1).join(' ');
-          formattedName = `${lastName}, ${firstMiddle}`;
+        let formattedName = metadata.full_name || authUser.email.split('@')[0];
+
+        // Prefer structured name parts when available
+        if (firstName || middleName || lastName) {
+          const firstMiddle = middleName ? `${firstName} ${middleName}`.trim() : firstName;
+          if (lastName && firstMiddle) {
+            formattedName = `${lastName}, ${firstMiddle}`;
+          } else {
+            formattedName = [lastName, firstName, middleName].filter(Boolean).join(' ');
+          }
+        } else if (formattedName && !formattedName.includes(',')) {
+          // Fallback: attempt to normalize plain full name string
+          const nameParts = formattedName.split(' ').filter(Boolean);
+          if (nameParts.length > 1) {
+            const fallbackLastName = nameParts[nameParts.length - 1];
+            const fallbackFirstMiddle = nameParts.slice(0, nameParts.length - 1).join(' ');
+            formattedName = `${fallbackLastName}, ${fallbackFirstMiddle}`;
+          }
         }
 
-        const { error } = await supabase
+        const { data: newPatientInfo, error } = await supabase
           .from('personal_info')
           .insert([
             {
@@ -259,7 +424,9 @@ const AuthHandler = ({ children, userRole }) => {
               created_at: new Date(),
               updated_at: new Date()
             }
-          ]);
+          ])
+          .select('reference_number')
+          .single();
 
         if (error) {
           console.error('Error creating patient personal info:', error);
@@ -267,19 +434,36 @@ const AuthHandler = ({ children, userRole }) => {
         }
 
         console.log('Created personal info for patient:', authUser.email);
+        
+        // Return the reference number if it was created
+        return newPatientInfo?.reference_number || null;
       }
+      
+      // If personal_info exists, fetch the reference number and check if profile is incomplete
+      const { data: patientInfo, error: fetchError } = await supabase
+        .from('personal_info')
+        .select('reference_number, sex, civil_status')
+        .eq('user_id', authUser.id)
+        .single();
       
       // If record exists but is incomplete, navigate to complete profile
       // Only do this for patients
-      else if (
-        existingInfo.sex === 'Unspecified' || 
-        existingInfo.civil_status === 'Unspecified'
-      ) {
+      if (patientInfo && (
+        patientInfo.sex === 'Unspecified' || 
+        patientInfo.civil_status === 'Unspecified'
+      )) {
         // Use setTimeout to avoid navigate during render
         setTimeout(() => {
           navigate('/complete-profile');
         }, 100);
       }
+      
+      // Return the reference number if it exists
+      if (!fetchError && patientInfo?.reference_number) {
+        return patientInfo.reference_number;
+      }
+      
+      return null;
     } catch (error) {
       console.error('Error in ensurePatientInfo:', error);
       throw error;

@@ -1,10 +1,14 @@
 // pages/NeuropsychologicalTests.jsx - Updated with Enhanced Mental Status Exam and CFIT
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabaseClient';
-import { FaPlus, FaEye, FaEdit, FaTrash, FaSearch, FaPrint } from 'react-icons/fa';
+import { jsPDF } from 'jspdf';
+import html2canvas from 'html2canvas';
+import { FaPlus, FaEye, FaEdit, FaTrash, FaSearch, FaPrint, FaFilePdf } from 'react-icons/fa';
 import NeuropsychologicalTestForm from '../components/NeuropsychologicalTestForm';
 import { useNotification } from '../contexts/NotificationContext';
 import { logAuditEvent, AUDIT_ACTIONS, RESOURCE_TYPES } from '../utils/auditLogger';
+import '../styles/NeuropsychologicalReport.css';
+import msGorospeLogo from '../assets/logo.png';
 
 const NeuropsychologicalTests = ({ user, userRole }) => {
   const { showSuccess, showError } = useNotification();
@@ -39,28 +43,86 @@ const NeuropsychologicalTests = ({ user, userRole }) => {
   const fetchPatients = async () => {
     try {
       setLoadingPatients(true);
-      // Fetch all patients
+      console.log('Fetching patients for Neuropsychological Tests...');
+      
+      // First, get all user IDs that are patients
+      const { data: patientUserIds, error: roleError } = await supabase
+        .from('user_roles')
+        .select('user_id')
+        .eq('role', 'patient');
+        
+      if (roleError) {
+        console.error('Error fetching patient user IDs:', roleError);
+        throw roleError;
+      }
+      
+      console.log('Patient user IDs:', patientUserIds);
+      
+      if (!patientUserIds || patientUserIds.length === 0) {
+        console.log('No patients found in user_roles table');
+        console.log('DEBUG: Fetching all personal_info records to see what exists...');
+        
+        // Debug: Show all personal_info records
+        const { data: allPersonalInfo, error: debugError } = await supabase
+          .from('personal_info')
+          .select('id, name, age, sex, user_id')
+          .order('name');
+          
+        console.log('DEBUG: All personal_info records:', allPersonalInfo);
+        
+        // Debug: Show all user_roles records
+        const { data: allRoles, error: rolesError } = await supabase
+          .from('user_roles')
+          .select('user_id, role');
+          
+        console.log('DEBUG: All user_roles records:', allRoles);
+        
+        setPatients([]);
+        setAvailablePatients([]);
+        setLoadingPatients(false);
+        return;
+      }
+      
+      // Extract user IDs
+      const userIds = patientUserIds.map(role => role.user_id);
+      
+      // Now fetch personal_info for those user IDs
       const { data: allPatients, error: patientError } = await supabase
         .from('personal_info')
         .select('*')
+        .in('user_id', userIds)
         .order('name');
-      if (patientError) throw patientError;
+        
+      console.log('All patients from personal_info:', allPatients);
+
+      if (patientError) {
+        console.error('Error fetching patient personal info:', patientError);
+        throw patientError;
+      }
+
       setPatients(allPatients || []);
 
-      // Fetch all neuropsychological tests
-      const { data: tests, error: testError } = await supabase
-        .from('neuropsychological_tests')
-        .select('patient_id');
-      if (testError) throw testError;
+      // Fetch appointments for neuropsychological test – only show patients who booked/appointed this service
+      const { data: appointments, error: appointmentError } = await supabase
+        .from('appointments')
+        .select('patient_id')
+        .eq('appointment_type', 'neuropsychological_test');
 
-      // Get patient IDs that already have a test
-      const testedPatientIds = new Set((tests || []).map(t => t.patient_id));
+      if (appointmentError) {
+        console.error('Error fetching neuropsychological test appointments:', appointmentError);
+        setAvailablePatients(allPatients || []);
+        return;
+      }
 
-      // Filter patients who do NOT have a test
-      const filtered = (allPatients || []).filter(
-        p => !testedPatientIds.has(p.id)
+      // Unique patient IDs who have a neuropsychological test appointment (booked or scheduled)
+      const appointedPatientIds = new Set(
+        (appointments || []).map(a => a.patient_id).filter(Boolean)
       );
 
+      // Only show patients who have an appointment for neuropsychological test
+      const filtered = (allPatients || []).filter(p => appointedPatientIds.has(p.id));
+
+      console.log('Available patients (with neuropsychological test appointment):', filtered);
       setAvailablePatients(filtered);
     } catch (error) {
       console.error('Error fetching patients:', error);
@@ -213,6 +275,194 @@ const NeuropsychologicalTests = ({ user, userRole }) => {
     window.print();
   };
 
+  const handleExportPdf = async () => {
+    const reportElement = document.getElementById('neuropsychological-report');
+    
+    if (!reportElement) {
+      alert('Report element not found.');
+      return;
+    }
+
+    try {
+      reportElement.classList.add('pdf-mode');
+
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      const pageElements = reportElement.querySelectorAll('.npsy-page');
+
+      if (!pageElements || pageElements.length === 0) {
+        alert('No pages found in report.');
+        return;
+      }
+
+      const pdf = new jsPDF('p', 'mm', 'a4');
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = pdf.internal.pageSize.getHeight();
+
+      for (let i = 0; i < pageElements.length; i++) {
+        const page = pageElements[i];
+
+        const canvas = await html2canvas(page, {
+          scale: 2,
+          useCORS: true,
+          logging: false
+        });
+
+        const imgData = canvas.toDataURL('image/jpeg', 1.0);
+
+        const ratio = Math.min(
+          pdfWidth / canvas.width,
+          pdfHeight / canvas.height
+        );
+
+        const imgWidth = canvas.width * ratio;
+        const imgHeight = canvas.height * ratio;
+        const x = (pdfWidth - imgWidth) / 2;
+        const y = 0;
+
+        if (i > 0) {
+          pdf.addPage();
+        }
+
+        pdf.addImage(
+          imgData,
+          'JPEG',
+          x,
+          y,
+          imgWidth,
+          imgHeight,
+          undefined,
+          'FAST'
+        );
+      }
+
+      const patientName = selectedTest?.patient?.name
+        ? selectedTest.patient.name.replace(/\s+/g, '_')
+        : 'patient';
+      const fileName = `neuropsychological_report_${patientName}.pdf`;
+
+      pdf.save(fileName);
+    } catch (error) {
+      console.error('Error generating Neuropsychological PDF:', error);
+      alert('Failed to generate PDF: ' + error.message);
+    } finally {
+      if (reportElement) {
+        reportElement.classList.remove('pdf-mode');
+      }
+    }
+  };
+
+  const upper = (v) => (v ? String(v).toUpperCase() : 'N/A');
+
+  const formatDateLongUpper = (dateValue) => {
+    if (!dateValue) return 'N/A';
+    const d = new Date(dateValue);
+    if (Number.isNaN(d.getTime())) return 'N/A';
+    return d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: '2-digit' }).toUpperCase();
+  };
+
+  const getPronouns = (gender) => {
+    if (!gender) return { subject: 'they', object: 'them', possessive: 'their' };
+    const normalized = gender.toLowerCase();
+    if (normalized === 'male' || normalized === 'boy') return { subject: 'he', object: 'him', possessive: 'his' };
+    if (normalized === 'female' || normalized === 'girl') return { subject: 'she', object: 'her', possessive: 'her' };
+    return { subject: 'they', object: 'them', possessive: 'their' };
+  };
+
+  const getLastName = (fullName) => {
+    if (!fullName) return 'the client';
+    const parts = String(fullName).split(',');
+    if (parts.length > 1) return parts[0].trim();
+    const nameParts = String(fullName).trim().split(/\s+/);
+    return nameParts[nameParts.length - 1] || 'the client';
+  };
+
+  const buildBpiNarrative = (patientName, sex, bpi) => {
+    const lastName = getLastName(patientName);
+    const p = getPronouns(sex);
+
+    const hypochondriasis = bpi?.hypochondriasis;
+    const depression = bpi?.depression;
+    const anxiety = bpi?.anxiety;
+    const denial = bpi?.denial;
+    const persecutory = bpi?.persecutory_ideas;
+    const socialIntroversion = bpi?.social_introversion;
+    const thinkingDisorder = bpi?.thinking_disorder;
+    const impulseExpression = bpi?.impulse_expression;
+    const alienation = bpi?.alienation;
+    const selfDepreciation = bpi?.self_depreciation;
+    const deviation = bpi?.deviation;
+
+    const cap = (w) => (w ? w.charAt(0).toUpperCase() + w.slice(1) : w);
+
+    const sentences = [];
+
+    if (depression === 'low') {
+      sentences.push(`${lastName} reports usual feelings of confidence, cheerfulness and persistence, even when experiencing disappointment.`);
+    } else if (depression === 'high') {
+      sentences.push(`${lastName} tends to feel down-hearted and may show signs of despondency when faced with difficulties.`);
+    }
+
+    if (anxiety === 'low') {
+      sentences.push(`${cap(p.subject)} remains calm and unruffled even when confronted by unexpected occurrences.`);
+    } else if (anxiety === 'high') {
+      sentences.push(`${cap(p.subject)} tends to be easily scared and may experience heightened anxiety in stressful situations.`);
+    }
+
+    if (hypochondriasis === 'low') {
+      sentences.push(`${lastName} has no bodily concern or preoccupation with physical complaints.`);
+    } else if (hypochondriasis === 'high') {
+      sentences.push(`${lastName} tends to have concerns regarding physical complaints and bodily sensations.`);
+    }
+
+    if (denial === 'high') {
+      sentences.push(`${lastName} may lack insight into the causes of ${p.possessive} own behavior and may emotionally avoid confronting difficulties.`);
+    }
+
+    if (persecutory === 'high') {
+      sentences.push(`${lastName} may have difficulty trusting others and can become cautious in social interactions.`);
+    }
+
+    if (socialIntroversion === 'high') {
+      sentences.push(`${cap(p.subject)} seems to prefer asocial or solitary activities and may feel uncomfortable around others.`);
+    }
+
+    if (thinkingDisorder === 'high') {
+      sentences.push(`${lastName} may tend to show confusion and may lack the ability to think beyond the present when confronted by challenges.`);
+    }
+
+    if (impulseExpression === 'high') {
+      sentences.push(`${cap(p.subject)} may be prone to impulsive actions and may have difficulty with lengthy and tedious tasks.`);
+    }
+
+    if (alienation === 'high') {
+      sentences.push(`${lastName} may express attitudes that are markedly different from common social codes.`);
+    }
+
+    if (selfDepreciation === 'high') {
+      sentences.push(`${lastName} may generally express a low opinion of ${p.object}self and may refuse to take credit for accomplishments.`);
+    }
+
+    if (deviation === 'high') {
+      sentences.push(`${lastName} shows behavior patterns that may be different from most people.`);
+    }
+
+    if (!sentences.length) {
+      return `${lastName} presents behavior patterns that are generally within the normal range based on the Basic Personality Inventory results.`;
+    }
+
+    return sentences.join(' ');
+  };
+
+  const wssOrder = [
+    ['communication', 'Communication'],
+    ['adapting_to_change', 'Adapting to Change'],
+    ['problem_solving', 'Problem Solving'],
+    ['work_ethics', 'Work Ethics'],
+    ['technological_literacy', 'Technological Literacy'],
+    ['teamwork', 'Teamwork']
+  ];
+
   // Helper function to calculate total MMSE score from mental_status_exam
   const calculateMMSETotal = (mentalStatusExam) => {
     if (!mentalStatusExam) return 0;
@@ -283,7 +533,14 @@ const NeuropsychologicalTests = ({ user, userRole }) => {
                     {filteredTests.length > 0 ? (
                       filteredTests.map((test) => (
                         <tr key={test.id}>
-                          <td>{test.patient_name}</td>
+                          <td>
+                            <div>
+                              <div>{test.patient_name}</div>
+                              {test.patient?.reference_number && (
+                                <div className="text-muted small">Ref: {test.patient.reference_number}</div>
+                              )}
+                            </div>
+                          </td>
                           <td>{test.patient?.age || 'N/A'}</td>
                           <td>{test.patient?.sex || 'N/A'}</td>
                           <td>{test.patient?.purpose_of_examination || 'N/A'}</td>
@@ -291,7 +548,24 @@ const NeuropsychologicalTests = ({ user, userRole }) => {
                           <td>
                             <div className="d-flex">
                               <button 
-                                className="btn btn-sm btn-outline-primary me-2" 
+                                className="btn btn-sm me-2" 
+                                style={{
+                                  background: '#bd7880',
+                                  border: 'none',
+                                  color: 'white',
+                                  borderRadius: '10px',
+                                  padding: '8px 16px',
+                                  fontWeight: '500',
+                                  transition: 'all 0.3s ease'
+                                }}
+                                onMouseEnter={(e) => {
+                                  e.target.style.transform = 'translateY(-2px)';
+                                  e.target.style.boxShadow = '0 6px 20px rgba(189, 120, 128, 0.4)';
+                                }}
+                                onMouseLeave={(e) => {
+                                  e.target.style.transform = 'translateY(0px)';
+                                  e.target.style.boxShadow = '0 2px 10px rgba(0, 0, 0, 0.1)';
+                                }}
                                 onClick={() => handleViewChange('view', test)}
                                 title="View"
                               >
@@ -301,14 +575,52 @@ const NeuropsychologicalTests = ({ user, userRole }) => {
                               {(userRole === 'psychometrician' || userRole === 'psychologist' || userRole === 'admin') && (
                                 <>
                                   <button 
-                                    className="btn btn-sm btn-outline-warning me-2" 
+                                    className="btn btn-sm me-2" 
+                                    style={{
+                                      background: '#bd7880',
+                                      border: 'none',
+                                      color: 'white',
+                                      borderRadius: '10px',
+                                      padding: '8px 16px',
+                                      fontWeight: '500',
+                                      transition: 'all 0.3s ease'
+                                    }}
+                                    onMouseEnter={(e) => {
+                                      e.target.style.transform = 'translateY(-2px)';
+                                      e.target.style.boxShadow = '0 6px 20px rgba(189, 120, 128, 0.4)';
+                                      e.target.style.background = '#c98a92';
+                                    }}
+                                    onMouseLeave={(e) => {
+                                      e.target.style.transform = 'translateY(0px)';
+                                      e.target.style.boxShadow = '0 2px 10px rgba(0, 0, 0, 0.1)';
+                                      e.target.style.background = '#bd7880';
+                                    }}
                                     onClick={() => handleEdit(test)}
                                     title="Edit"
                                   >
                                     <FaEdit />
                                   </button>
                                   <button 
-                                    className="btn btn-sm btn-outline-danger" 
+                                    className="btn btn-sm" 
+                                    style={{
+                                      background: '#bd7880',
+                                      border: 'none',
+                                      color: 'white',
+                                      borderRadius: '10px',
+                                      padding: '8px 16px',
+                                      fontWeight: '500',
+                                      transition: 'all 0.3s ease'
+                                    }}
+                                    onMouseEnter={(e) => {
+                                      e.target.style.transform = 'translateY(-2px)';
+                                      e.target.style.boxShadow = '0 6px 20px rgba(189, 120, 128, 0.4)';
+                                      e.target.style.background = '#c98a92';
+                                    }}
+                                    onMouseLeave={(e) => {
+                                      e.target.style.transform = 'translateY(0px)';
+                                      e.target.style.boxShadow = '0 2px 10px rgba(0, 0, 0, 0.1)';
+                                      e.target.style.background = '#bd7880';
+                                    }}
                                     onClick={() => handleDelete(test.id)}
                                     title="Delete"
                                   >
@@ -410,7 +722,7 @@ const NeuropsychologicalTests = ({ user, userRole }) => {
       
       {view === 'view' && selectedTest && (
         <div className="card">
-          <div className="card-header d-flex justify-content-between align-items-center bg-primary text-white">
+          <div className="card-header d-flex justify-content-between align-items-center bg-primary text-white no-print">
             <h5 className="mb-0">
               Neuropsychological Test Results
             </h5>
@@ -430,564 +742,289 @@ const NeuropsychologicalTests = ({ user, userRole }) => {
                 </button>
               )}
               <button
-                className="btn btn-sm btn-light"
+                className="btn btn-sm btn-light me-2"
                 onClick={handlePrintReport}
               >
                 <FaPrint /> Print Report
               </button>
+              <button
+                className="btn btn-sm btn-secondary"
+                onClick={handleExportPdf}
+              >
+                <FaFilePdf /> Export PDF
+              </button>
             </div>
           </div>
-          <div className="card-body">
-            {/* Patient Information */}
-            <div className="card mb-4">
-              <div className="card-header bg-light">
-                <h6 className="mb-0">Personal Information</h6>
-              </div>
-              <div className="card-body">
-                <table className="table table-bordered">
-                  <tbody>
-                    <tr>
-                      <td><strong>NAME:</strong> {selectedTest.patient?.name}</td>
-                      <td><strong>AGE:</strong> {selectedTest.patient?.age}</td>
-                      <td><strong>SEX:</strong> {selectedTest.patient?.sex}</td>
-                      <td><strong>CIVIL STATUS:</strong> {selectedTest.patient?.civil_status}</td>
-                    </tr>
-                    <tr>
-                      <td colSpan="2"><strong>DATE OF BIRTH:</strong> {selectedTest.patient?.date_of_birth ? new Date(selectedTest.patient.date_of_birth).toLocaleDateString() : 'N/A'}</td>
-                      <td colSpan="2"><strong>PLACE OF BIRTH:</strong> {selectedTest.patient?.place_of_birth}</td>
-                    </tr>
-                    <tr>
-                      <td><strong>NATIONALITY:</strong> {selectedTest.patient?.nationality}</td>
-                      <td><strong>RELIGION:</strong> {selectedTest.patient?.religion}</td>
-                      <td colSpan="2"><strong>OCCUPATION:</strong> {selectedTest.patient?.occupation}</td>
-                    </tr>
-                    <tr>
-                      <td colSpan="4"><strong>ADDRESS:</strong> {selectedTest.patient?.address}</td>
-                    </tr>
-                    <tr>
-                      <td colSpan="4"><strong>EDUCATIONAL ATTAINMENT:</strong> {selectedTest.patient?.educational_attainment}</td>
-                    </tr>
-                    <tr>
-                      <td colSpan="4"><strong>PURPOSE OF EXAMINATION:</strong> {selectedTest.patient?.purpose_of_examination}</td>
-                    </tr>
-                    <tr>
-                      <td colSpan="4"><strong>DATE OF EXAMINATION:</strong> {selectedTest.patient?.date_of_examination ? new Date(selectedTest.patient.date_of_examination).toLocaleDateString() : 'N/A'}</td>
-                    </tr>
-                    <tr>
-                      <td colSpan="4"><strong>AGENCY/AFFILIATION:</strong> {selectedTest.patient?.agency_affiliation}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+          <div className="card-body npsy-report-host">
+            <div className="no-print mb-3">
+              <small className="text-muted">
+                Tip: Use your browser print dialog and set paper size to <strong>A4</strong>.
+              </small>
             </div>
 
-            {/* Observations */}
-            {selectedTest.observations && (
-              <div className="card mb-4">
-                <div className="card-header bg-light">
-                  <h6 className="mb-0">Observations</h6>
-                </div>
-                <div className="card-body">
-                  <div className="table-responsive">
-                    <table className="table table-bordered">
-                      <tbody>
-                        <tr>
-                          <td width="30%"><strong>APPEARANCE</strong></td>
-                          <td>{selectedTest.observations.appearance || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>SPEECH</strong></td>
-                          <td>{selectedTest.observations.speech || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>EYE CONTACT</strong></td>
-                          <td>{selectedTest.observations.eye_contact || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>MOTOR ACTIVITY</strong></td>
-                          <td>{selectedTest.observations.motor_activity || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>AFFECT</strong></td>
-                          <td>{selectedTest.observations.affect || 'Not assessed'}</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            )}
+            <div id="neuropsychological-report" className="npsy-report">
+              {(() => {
+                const p = selectedTest.patient || {};
+                const obs = selectedTest.observations || {};
+                const mse = selectedTest.mental_status_exam || {};
+                const pronouns = getPronouns(p.sex);
 
-            {/* Enhanced Mental Status Examination */}
-            {selectedTest.mental_status_exam && (
-              <div className="card mb-4">
-                <div className="card-header bg-light">
-                  <h6 className="mb-0">Mental Status Examination</h6>
-                </div>
-                <div className="card-body">
-                  <div className="table-responsive">
-                    <table className="table table-bordered">
-                      <thead>
-                        <tr>
-                          <th width="20%">Area</th>
-                          <th width="15%">Score</th>
-                          <th width="15%">Status</th>
-                          <th width="50%">Description</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr>
-                          <td><strong>ORIENTATION</strong></td>
-                          <td>
-                            {selectedTest.mental_status_exam.orientation_score || '0'}/
-                            {selectedTest.mental_status_exam.orientation_total || '10'}
-                          </td>
-                          <td>-</td>
-                          <td>{selectedTest.mental_status_exam.orientation_description || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>REGISTRATION</strong></td>
-                          <td>
-                            {selectedTest.mental_status_exam.registration_score || '0'}/
-                            {selectedTest.mental_status_exam.registration_total || '3'}
-                          </td>
-                          <td>-</td>
-                          <td>{selectedTest.mental_status_exam.registration_description || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>ATTENTION AND CALCULATION</strong></td>
-                          <td>
-                            {selectedTest.mental_status_exam.attention_calculation_score || '0'}/
-                            {selectedTest.mental_status_exam.attention_calculation_total || '5'}
-                          </td>
-                          <td>-</td>
-                          <td>{selectedTest.mental_status_exam.attention_calculation_description || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>RECALL</strong></td>
-                          <td>
-                            {selectedTest.mental_status_exam.recall_score || '0'}/
-                            {selectedTest.mental_status_exam.recall_total || '3'}
-                          </td>
-                          <td>-</td>
-                          <td>{selectedTest.mental_status_exam.recall_description || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>LANGUAGE</strong></td>
-                          <td>
-                            {selectedTest.mental_status_exam.language_score || '0'}/
-                            {selectedTest.mental_status_exam.language_total || '9'}
-                          </td>
-                          <td>-</td>
-                          <td>{selectedTest.mental_status_exam.language_description || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>COPYING</strong></td>
-                          <td>
-                            {selectedTest.mental_status_exam.copying_score || '0'}/
-                            {selectedTest.mental_status_exam.copying_total || '1'}
-                          </td>
-                          <td>-</td>
-                          <td>{selectedTest.mental_status_exam.copying_description || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>MEMORY</strong></td>
-                          <td>-</td>
-                          <td>
-                            <span className={`badge ${
-                              selectedTest.mental_status_exam.memory_was === 'was' 
-                                ? 'bg-success' 
-                                : 'bg-warning'
-                            }`}>
-                              {selectedTest.mental_status_exam.memory_was || 'Not assessed'}
-                            </span>
-                          </td>
-                          <td>Memory {selectedTest.mental_status_exam.memory_was || 'not'} assessed appropriately</td>
-                        </tr>
-                        <tr>
-                          <td><strong>CONCENTRATION</strong></td>
-                          <td>-</td>
-                          <td>
-                            <span className={`badge ${
-                              selectedTest.mental_status_exam.concentration_was === 'was' 
-                                ? 'bg-success' 
-                                : 'bg-warning'
-                            }`}>
-                              {selectedTest.mental_status_exam.concentration_was || 'Not assessed'}
-                            </span>
-                          </td>
-                          <td>Concentration {selectedTest.mental_status_exam.concentration_was || 'not'} adequate</td>
-                        </tr>
-                        <tr>
-                          <td><strong>ABSTRACT THINKING</strong></td>
-                          <td>-</td>
-                          <td>
-                            <span className={`badge ${
-                              selectedTest.mental_status_exam.abstract_thinking_was === 'was' 
-                                ? 'bg-success' 
-                                : 'bg-warning'
-                            }`}>
-                              {selectedTest.mental_status_exam.abstract_thinking_was || 'Not assessed'}
-                            </span>
-                          </td>
-                          <td>Abstract thinking {selectedTest.mental_status_exam.abstract_thinking_was || 'not'} demonstrated</td>
-                        </tr>
-                        <tr>
-                          <td><strong>THOUGHT PROCESS</strong></td>
-                          <td>-</td>
-                          <td>
-                            <span className={`badge ${
-                              selectedTest.mental_status_exam.thought_process_was === 'was' 
-                                ? 'bg-success' 
-                                : 'bg-warning'
-                            }`}>
-                              {selectedTest.mental_status_exam.thought_process_was || 'Not assessed'}
-                            </span>
-                          </td>
-                          <td>Thought process {selectedTest.mental_status_exam.thought_process_was || 'not'} organized</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                  
-                  <div className="alert alert-info mt-3">
-                    <strong>Total MMSE Score: </strong>
-                    {calculateMMSETotal(selectedTest.mental_status_exam)}/31
-                    <div>
-                      <small>
-                        Interpretation: 
-                        {(() => {
-                          const total = calculateMMSETotal(selectedTest.mental_status_exam);
-                          if (total >= 24) return " Normal cognitive function (24-31)";
-                          if (total >= 19) return " Mild cognitive impairment (19-23)";
-                          if (total >= 10) return " Moderate cognitive impairment (10-18)";
-                          return " Severe cognitive impairment (0-9)";
-                        })()}
-                      </small>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-            
-            {/* MMSE Results (Legacy Support) */}
-            {selectedTest.mmse_results && (
-              <div className="card mb-4">
-                <div className="card-header bg-light">
-                  <h6 className="mb-0">Mini-Mental State Examination (MMSE) - Legacy</h6>
-                </div>
-                <div className="card-body">
-                  <div className="table-responsive">
-                    <table className="table table-bordered">
-                      <thead>
-                        <tr>
-                          <th>Category</th>
-                          <th>Score</th>
-                          <th>Interpretation</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr>
-                          <td>Orientation</td>
-                          <td>{selectedTest.mmse_results?.orientation || "N/A"}</td>
-                          <td>
-                            {parseInt(selectedTest.mmse_results?.orientation) >= 8 
-                              ? "Good orientation to time and place" 
-                              : "Disorientation present"}
-                          </td>
-                        </tr>
-                        <tr>
-                          <td>Registration</td>
-                          <td>{selectedTest.mmse_results?.registration || "N/A"}</td>
-                          <td>
-                            {parseInt(selectedTest.mmse_results?.registration) >= 2 
-                              ? "Adequate registration abilities" 
-                              : "Impaired registration"}
-                          </td>
-                        </tr>
-                        <tr>
-                          <td>Attention & Calculation</td>
-                          <td>{selectedTest.mmse_results?.attention_calculation || "N/A"}</td>
-                          <td>
-                            {parseInt(selectedTest.mmse_results?.attention_calculation) >= 4 
-                              ? "Good concentration and calculation" 
-                              : "Difficulty with concentration/calculation"}
-                          </td>
-                        </tr>
-                        <tr>
-                          <td>Recall</td>
-                          <td>{selectedTest.mmse_results?.recall || "N/A"}</td>
-                          <td>
-                            {parseInt(selectedTest.mmse_results?.recall) >= 2 
-                              ? "Intact short-term recall" 
-                              : "Impaired recall abilities"}
-                          </td>
-                        </tr>
-                        <tr>
-                          <td>Language</td>
-                          <td>{selectedTest.mmse_results?.language || "N/A"}</td>
-                          <td>
-                            {parseInt(selectedTest.mmse_results?.language) >= 7 
-                              ? "Language functions intact" 
-                              : "Language impairment present"}
-                          </td>
-                        </tr>
-                        <tr>
-                          <td>Copying</td>
-                          <td>{selectedTest.mmse_results?.copying || "N/A"}</td>
-                          <td>
-                            {parseInt(selectedTest.mmse_results?.copying) >= 1 
-                              ? "Adequate visuospatial skills" 
-                              : "Impaired visuospatial abilities"}
-                          </td>
-                        </tr>
-                        <tr className="table-info">
-                          <td><strong>Total Score</strong></td>
-                          <td>
-                            <strong>
-                              {selectedTest.mmse_results 
-                                ? Object.values(selectedTest.mmse_results).reduce((sum, val) => sum + (parseInt(val) || 0), 0) 
-                                : "N/A"}/30
-                            </strong>
-                          </td>
-                          <td>
-                            <strong>
-                              {selectedTest.mmse_results &&
-                                (() => {
-                                  const total = Object.values(selectedTest.mmse_results).reduce(
-                                    (sum, val) => sum + (parseInt(val) || 0), 0
-                                  );
-                                  if (total >= 24) return "Normal cognitive function";
-                                  if (total >= 19) return "Mild cognitive impairment";
-                                  if (total >= 10) return "Moderate cognitive impairment";
-                                  return "Severe cognitive impairment";
-                                })()
-                              }
-                            </strong>
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            )}
-            
-            {/* CFIT Results - Updated with reordered fields */}
-            <div className="card mb-4">
-              <div className="card-header bg-light">
-                <h6 className="mb-0">Culture Fair Intelligence Test (CFIT)</h6>
-              </div>
-              <div className="card-body">
-                {selectedTest.cfit_results ? (
+                const mseOrientation = `The client answered ${mse.orientation_score || '0'}/10 questions about time and place.`;
+                const mseRegistration = `The client repeated ${mse.registration_score || '0'}/3 words correctly.`;
+                const mseAttention = mse.attention_calculation_score === '1'
+                  ? `The client was able to focus during the examination. ${pronouns.subject.charAt(0).toUpperCase() + pronouns.subject.slice(1)} was able to spell "CLOCK", backwards correctly.`
+                  : `The client had difficulty focusing during the examination and performing calculations.`;
+                const mseRecall = `The client recalled ${mse.recall_score || '0'}/3 words mentioned by the examiner.`;
+                const mseLanguage = mse.language_score === '1'
+                  ? 'The client has good verbal and written communication skills. He was able to name objects and their functions.'
+                  : 'The client showed difficulty in verbal and/or written communication.';
+                const mseCopying = mse.copying_score === '1'
+                  ? 'The client was able to copy the image presented correctly.'
+                  : 'The client was not able to copy the image presented correctly.';
+
+                const cfit = selectedTest.cfit_results || {};
+                const bpi = selectedTest.bpi_results || {};
+                const wss = selectedTest.wss_results || {};
+
+                const wssMark = (val, col) => {
+                  if (!val) return '';
+                  if (col === 'below' && val === 'Below Average') return 'X';
+                  if (col === 'avg' && val === 'Average') return 'X';
+                  if (col === 'above' && val === 'Above Average') return 'X';
+                  return '';
+                };
+
+                const bpiNarrative = buildBpiNarrative(p.name, p.sex, bpi);
+
+                return (
                   <>
-                    <div className="table-responsive">
-                      <table className="table table-bordered">
-                        <thead>
-                          <tr>
-                            <th>Score Type</th>
-                            <th>Value</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr>
-                            <td>Raw Score</td>
-                            <td>{selectedTest.cfit_results?.raw_score || "N/A"}</td>
-                          </tr>
-                          <tr>
-                            <td>IQ Equivalent</td>
-                            <td>{selectedTest.cfit_results?.iq_equivalent || "N/A"}</td>
-                          </tr>
-                          <tr>
-                            <td>Percentile</td>
-                            <td>{selectedTest.cfit_results?.percentile || "N/A"}</td>
-                          </tr>
-                          <tr>
-                            <td>Mental Classification</td>
-                            <td>
-                              {selectedTest.cfit_results?.iq_equivalent && (() => {
-                                const iq = parseInt(selectedTest.cfit_results.iq_equivalent);
-                                if (iq >= 130) return "Very Superior";
-                                if (iq >= 120) return "Superior";
-                                if (iq >= 110) return "High Average";
-                                if (iq >= 90) return "Average";
-                                if (iq >= 80) return "Low Average";
-                                if (iq >= 70) return "Borderline";
-                                return "Extremely Low";
-                              })()}
-                            </td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                    {selectedTest.cfit_results?.interpretation && (
-                      <div className="mt-3">
-                        <h6>Interpretation</h6>
-                        <p className="border rounded p-3">{selectedTest.cfit_results.interpretation}</p>
+                    <div className="npsy-page page-break">
+                      <div className="npsy-header">
+                        <img className="npsy-logo" src={msGorospeLogo} alt="MS Gorospe logo" />
+                        <div className="npsy-header-center">
+                          <p className="npsy-center-title">MS GOROSPE</p>
+                          <p className="npsy-center-subtitle">Psychological Assessment Center</p>
+                          <p className="npsy-center-subtitle">"Your Partner in Building Your Human Capital"</p>
+                          <p className="npsy-center-small">2nd Floor Bantay Arcade, Barangay VI, Roxas Dike, Bantay, Ilocos Sur</p>
+                          <p className="npsy-center-small">Contact No: (077-674-0984) Email: msgorospepac@gmail.com</p>
+                        </div>
+                        <div className="npsy-confidential">STRICTLY<br />CONFIDENTIAL</div>
                       </div>
-                    )}
+
+                      <hr className="npsy-hr" />
+
+                      <div className="npsy-title">NEURO-PSYCHOLOGICAL TEST RESULTS REPORT</div>
+
+                      <div className="npsy-section">
+                        <p className="npsy-section-label">Personal Information</p>
+                        <table className="npsy-table">
+                          <tbody>
+                            <tr>
+                              <td><strong>NAME:</strong> {upper(p.name)}</td>
+                              <td><strong>AGE:</strong> {p.age ?? 'N/A'}</td>
+                              <td><strong>SEX:</strong> {upper(p.sex)}</td>
+                              <td><strong>CIVIL STATUS:</strong> {upper(p.civil_status)}</td>
+                            </tr>
+                            <tr>
+                              <td><strong>DATE OF BIRTH:</strong> {formatDateLongUpper(p.date_of_birth)}</td>
+                              <td colSpan="3"><strong>PLACE OF BIRTH:</strong> {upper(p.place_of_birth)}</td>
+                            </tr>
+                            <tr>
+                              <td><strong>NATIONALITY:</strong> {upper(p.nationality)}</td>
+                              <td><strong>RELIGION:</strong> {upper(p.religion)}</td>
+                              <td colSpan="2"><strong>OCCUPATION:</strong> {upper(p.occupation)}</td>
+                            </tr>
+                            <tr>
+                              <td colSpan="4"><strong>ADDRESS:</strong> {upper(p.address)}</td>
+                            </tr>
+                            <tr>
+                              <td colSpan="4"><strong>EDUCATIONAL ATTAINMENT:</strong> {upper(p.educational_attainment)}</td>
+                            </tr>
+                            <tr>
+                              <td colSpan="4"><strong>PURPOSE OF EXAMINATION:</strong> {upper(p.purpose_of_examination)}</td>
+                            </tr>
+                            <tr>
+                              <td colSpan="4"><strong>DATE OF EXAMINATION:</strong> {formatDateLongUpper(p.date_of_examination)}</td>
+                            </tr>
+                            <tr>
+                              <td colSpan="4"><strong>AGENCY/AFFILIATION:</strong> {upper(p.agency_affiliation)}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="npsy-section">
+                        <p className="npsy-section-label">Tests Administered</p>
+                        <div className="npsy-text" style={{ textAlign: 'left' }}>
+                          The tests administered to the client were:
+                          <ol className="npsy-list" type="a">
+                            <li><strong>Mini Mental Status Examination (MMSE)</strong> – to measure cognitive impairment.</li>
+                            <li><strong>Culture Fair Intelligence Test (CFIT)</strong> - to measure intellectual capacity; and</li>
+                            <li><strong>Basic Personality Inventory (BPI)</strong> - to appraise any maladjustment or psychopathology.</li>
+                            <li><strong>Workplace Skills Survey (WSS)</strong> - to measure nonspecific but essential skills related to workplace success across industries and job levels.</li>
+                          </ol>
+                        </div>
+                      </div>
+
+                      <div className="npsy-section">
+                        <p className="npsy-section-label">Results</p>
+                        <div className="npsy-subsection">
+                          <p className="npsy-subtitle">a.&nbsp;&nbsp;Mental Status Examination:</p>
+                          <table className="npsy-table npsy-mse-table">
+                            <tbody>
+                              <tr><td>ORIENTATION</td><td>{mseOrientation}</td></tr>
+                              <tr><td>REGISTRATION</td><td>{mseRegistration}</td></tr>
+                              <tr><td>ATTENTION AND CALCULATION</td><td>{mseAttention}</td></tr>
+                              <tr><td>RECALL</td><td>{mseRecall}</td></tr>
+                              <tr><td>LANGUAGE</td><td>{mseLanguage}</td></tr>
+                              <tr><td>COPYING</td><td>{mseCopying}</td></tr>
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {/* Footer for first page */}
+                        <div className="npsy-footer-muted">
+                          This document must not be used for any legal proceedings.<br />
+                          This report is not valid without the official dry seal.
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="npsy-page page-break">
+                      {/* Repeated header for continuity on following pages */}
+                      <div className="npsy-header">
+                        <img className="npsy-logo" src={msGorospeLogo} alt="MS Gorospe logo" />
+                        <div className="npsy-header-center">
+                          <p className="npsy-center-title">MS GOROSPE</p>
+                          <p className="npsy-center-subtitle">Psychological Assessment Center</p>
+                          <p className="npsy-center-subtitle">"Your Partner in Building Your Human Capital"</p>
+                          <p className="npsy-center-small">2nd Floor Bantay Arcade, Barangay VI, Roxas Dike, Bantay, Ilocos Sur</p>
+                          <p className="npsy-center-small">Contact No: (077-674-0984) Email: msgorospepac@gmail.com</p>
+                        </div>
+                        <div className="npsy-confidential">STRICTLY<br />CONFIDENTIAL</div>
+                      </div>
+
+                      <hr className="npsy-hr" />
+
+                      <div className="npsy-section">
+                        <div className="npsy-subsection npsy-avoid-break">
+                          <p className="npsy-subtitle">Observations:</p>
+                          <table className="npsy-table npsy-observations-table">
+                            <tbody>
+                              <tr><td>APPEARANCE</td><td>{obs.appearance || 'N/A'}</td></tr>
+                              <tr><td>SPEECH</td><td>{obs.speech || 'N/A'}</td></tr>
+                              <tr><td>EYE CONTACT</td><td>{obs.eye_contact || 'N/A'}</td></tr>
+                              <tr><td>MOTOR ACTIVITY</td><td>{obs.motor_activity || 'N/A'}</td></tr>
+                              <tr><td>AFFECT</td><td>{obs.affect || 'N/A'}</td></tr>
+                            </tbody>
+                          </table>
+
+                          <div className="npsy-footer-muted">
+                            This document must not be used for any legal proceedings.<br />
+                            This report is not valid without the official dry seal.
+                          </div>
+                        </div>
+
+                      <div className="npsy-subsection">
+                        <p className="npsy-subtitle">b.&nbsp;&nbsp;Culture Fair Intelligence Test (CFIT)</p>
+                        <table className="npsy-table">
+                          <thead>
+                            <tr>
+                              <th style={{ textAlign: 'center' }}>CFIT – Scale 3<br />Form A</th>
+                              <th style={{ textAlign: 'center' }}>Raw Score</th>
+                              <th style={{ textAlign: 'center' }}>Percentile</th>
+                              <th style={{ textAlign: 'center' }}>IQ Equivalent</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr>
+                              <td></td>
+                              <td style={{ textAlign: 'center' }}>{cfit.raw_score ?? 'N/A'}</td>
+                              <td style={{ textAlign: 'center' }}>{cfit.percentile ?? 'N/A'}</td>
+                              <td style={{ textAlign: 'center' }}>{cfit.iq_equivalent ?? 'N/A'}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+
+                        <div className="npsy-text">
+                          {cfit.interpretation || `${getLastName(p.name)} obtained a result on the Culture Fair Intelligence Test. Interpretation is not available.`}
+                        </div></div>
+                      </div>
+
+                      <div className="npsy-section">
+                        <p className="npsy-subtitle">c.&nbsp;&nbsp;Basic Personality Inventory (BPI)</p>
+                        <div className="npsy-text">
+                          {bpiNarrative}
+                        </div>
+                      </div>
+
+                      <div className="npsy-section">
+                        <p className="npsy-subtitle">d.&nbsp;&nbsp;Workplace Skills Survey (WSS)</p>
+                        <table className="npsy-table npsy-wss-table">
+                          <thead>
+                            <tr>
+                              <th>Workplace Skill</th>
+                              <th>Below Average</th>
+                              <th>Average</th>
+                              <th>Above Average</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {wssOrder.map(([key, label]) => (
+                              <tr key={key}>
+                                <td>{label}</td>
+                                <td>{wssMark(wss[key], 'below')}</td>
+                                <td>{wssMark(wss[key], 'avg')}</td>
+                                <td>{wssMark(wss[key], 'above')}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+
+                        <div className="npsy-text">
+                          {wss.summary || `${getLastName(p.name)} obtained a composite rating of "${wss.summary_type || 'N/A'}".`}
+                        </div>
+                      </div>
+                      
+                      {/* Remarks and signatures continue smoothly after WSS on the same page */}
+                      <div className="npsy-section npsy-remarks">
+                        <p className="npsy-section-label">
+                          REMARKS:&nbsp;
+                          <span className="npsy-underline">
+                            {selectedTest.remarks || 'The psychological test result is only suggestive of central behavioral tendencies and should still be correlated with clinical findings.'}
+                          </span>
+                        </p>
+                        <div className="npsy-text" style={{ textAlign: 'left' }}>
+                          <em>*This Psychological Test Report is valid for 6 months from the date of release.</em>
+                        </div>
+                      </div>
+
+                      <div className="npsy-signatures">
+                        <div className="npsy-signature-block">
+                          <div style={{ textAlign: 'left' }}><strong>Test Administered by:</strong></div>
+                          <div className="npsy-signature-line"></div>
+                          <div>{selectedTest.psychometrician_name || '___________________________'}</div>
+                        </div>
+                        <div className="npsy-signature-block">
+                          <div style={{ textAlign: 'left' }}><strong>Noted by:</strong></div>
+                          <div className="npsy-signature-line"></div>
+                          <div>{selectedTest.psychologist_name || '___________________________'}</div>
+                        </div>
+                      </div>
+
+                      <div className="npsy-footer">
+                        <em>*To check the veracity of this report, you may contact us at<br />
+                        0927 545 0235 or email us at msgorospepac@gmail.com</em>
+                      </div>
+
+                      <div className="npsy-footer-muted">
+                        This document must not be used for any legal proceedings.<br />
+                        This report is not valid without the official dry seal.
+                      </div>
+                    </div>
                   </>
-                ) : (
-                  <p className="text-muted">No CFIT results available.</p>
-                )}
-              </div>
-            </div>
-            
-            {/* BPI Results */}
-            <div className="card mb-4">
-              <div className="card-header bg-light">
-                <h6 className="mb-0">Basic Personality Inventory (BPI)</h6>
-              </div>
-              <div className="card-body">
-                {selectedTest.bpi_results ? (
-                  <div className="table-responsive">
-                    <table className="table table-bordered">
-                      <thead>
-                        <tr>
-                          <th>Scale</th>
-                          <th>Score</th>
-                          <th>Interpretation</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {Object.entries(selectedTest.bpi_results).map(([key, value]) => {
-                          const formattedKey = key.split('_').map(word => 
-                            word.charAt(0).toUpperCase() + word.slice(1)
-                          ).join(' ');
-                          
-                          return (
-                            <tr key={key}>
-                              <td>{formattedKey}</td>
-                              <td>
-                                <span className={`badge ${
-                                  value === 'high' ? 'bg-warning' : 'bg-success'
-                                }`}>
-                                  {value}
-                                </span>
-                              </td>
-                              <td>
-                                {value === 'high' ? 'Above normal range' : 'Within normal range'}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <p className="text-muted">No BPI results available.</p>
-                )}
-              </div>
-            </div>
-            
-            {/* WSS Results */}
-            <div className="card mb-4">
-              <div className="card-header bg-light">
-                <h6 className="mb-0">Workplace Skills Survey (WSS)</h6>
-              </div>
-              <div className="card-body">
-                {selectedTest.wss_results ? (
-                  <div className="table-responsive">
-                    <table className="table table-bordered">
-                      <thead>
-                        <tr>
-                          <th>Skill Area</th>
-                          <th>Rating</th>
-                          <th>Interpretation</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {Object.entries(selectedTest.wss_results).map(([key, value]) => {
-                          if (key === 'summary') return null;
-                          
-                          const formattedKey = key.split('_').map(word => 
-                            word.charAt(0).toUpperCase() + word.slice(1)
-                          ).join(' ');
-                          
-                          let interpretation = "";
-                          if (value === 'Excellent' || value === 'Above Average') {
-                            interpretation = "Strong competency";
-                          } else if (value === 'Average') {
-                            interpretation = "Adequate skill level";
-                          } else if (value === 'Below Average' || value === 'Poor') {
-                            interpretation = "Needs improvement";
-                          }
-                          
-                          return (
-                            <tr key={key}>
-                              <td>{formattedKey}</td>
-                              <td>
-                                <span className={`badge ${
-                                  value === 'Excellent' || value === 'Above Average' ? 'bg-success' : 
-                                  value === 'Average' ? 'bg-primary' : 
-                                  'bg-warning'
-                                }`}>
-                                  {value}
-                                </span>
-                              </td>
-                              <td>{interpretation}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <p className="text-muted">No WSS results available.</p>
-                )}
-              </div>
-            </div>
-            
-            {/* Professional Remarks */}
-            <div className="card mb-4">
-              <div className="card-header bg-light">
-                <h6 className="mb-0">Professional Remarks</h6>
-              </div>
-              <div className="card-body">
-                <div className="border rounded p-3 mb-3">
-                  {selectedTest.remarks || "No remarks provided yet."}
-                </div>
-                
-                {(userRole === 'psychologist' || userRole === 'admin') && (
-                  <div>
-                    <textarea 
-                      className="form-control mb-2"
-                      rows="4"
-                      placeholder="Add or update professional remarks..."
-                      defaultValue={selectedTest.remarks}
-                      id="remarksInput"
-                    ></textarea>
-                    <button 
-                      className="btn btn-primary"
-                      onClick={() => {
-                        const newRemarks = document.getElementById('remarksInput').value;
-                        handleUpdateRemarks(selectedTest.id, newRemarks);
-                      }}
-                    >
-                      Update Remarks
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-            
-            {/* Test Information */}
-            <div className="card">
-              <div className="card-header bg-light">
-                <h6 className="mb-0">Test Information</h6>
-              </div>
-              <div className="card-body">
-                <div className="row">
-                  <div className="col-md-6">
-                    <p><strong>Date Created:</strong> {new Date(selectedTest.created_at).toLocaleString()}</p>
-                    <p><strong>Psychometrician:</strong> {selectedTest.psychometrician_name}</p>
-                  </div>
-                  <div className="col-md-6">
-                    <p><strong>Last Updated:</strong> {new Date(selectedTest.updated_at).toLocaleString()}</p>
-                    <p><strong>Psychologist:</strong> {selectedTest.psychologist_name}</p>
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
             </div>
           </div>
         </div>

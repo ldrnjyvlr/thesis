@@ -1,0 +1,326 @@
+.psy-report {
+  background: #fff;
+  color: #000;
+  max-width: 210mm; /* A4 width */
+  margin: 0 auto;
+  font-family: "Times New Roman", Times, serif;
+  font-size: 11pt;
+  line-height: 1.35;
+}
+
+.psy-page {
+  padding: 10mm 10mm 8mm;
+  box-sizing: border-box;
+}
+
+.psy-header {
+  display: grid;
+  grid-template-columns: 62px 1fr 160px;
+  gap: 10px;
+  align-items: start;
+}
+
+.psy-logo {
+  width: 62px;
+  height: 62px;
+  object-fit: contain;
+}
+
+.psy-header-center {
+  text-align: center;
+}
+
+.psy-header-center .psy-center-title {
+  font-weight: 700;
+  font-size: 18pt;
+  letter-spacing: 0.5px;
+  margin: 0;
+}
+
+.psy-header-center .psy-center-subtitle {
+  margin: 0;
+  font-style: italic;
+  font-size: 11pt;
+}
+
+.psy-header-center .psy-center-small {
+  margin: 0;
+  font-size: 9pt;
+}
+
+.psy-confidential {
+  justify-self: end;
+  text-align: center;
+  border: 1px solid #b00020;
+  color: #b00020;
+  font-weight: 700;
+  padding: 8px 10px;
+  font-size: 10pt;
+  letter-spacing: 0.4px;
+}
+
+.psy-hr {
+  border: none;
+  border-top: 1px solid #000;
+  margin: 8px 0 10px;
+}
+
+.psy-title {
+  text-align: center;
+  font-weight: 700;
+  font-size: 12.5pt;
+  letter-spacing: 0.7px;
+  margin: 6px 0 12px;
+}
+
+.psy-section {
+  margin-top: 10px;
+}
+
+.psy-section-label {
+  font-weight: 700;
+  margin: 0 0 6px;
+}
+
+.psy-subtitle {
+  font-weight: 700;
+  margin: 0 0 6px;
+}
+
+.psy-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 10pt;
+}
+
+.psy-table th,
+.psy-table td {
+  border: 1px solid #000;
+  padding: 4px 5px;
+  vertical-align: top;
+}
+
+.psy-table th {
+  font-weight: 700;
+  text-align: left;
+}
+
+.psy-table th.text-center,
+.psy-table td.text-center {
+  text-align: center;
+}
+
+.psy-table-compact {
+  font-size: 9pt;
+}
+
+.psy-table-compact th,
+.psy-table-compact td {
+  padding: 2px 3px;
+}
+
+.psy-text {
+  margin-top: 6px;
+  text-align: justify;
+  white-space: pre-line;
+}
+
+.psy-list {
+  margin: 6px 0 0 24px;
+}
+
+.psy-list li {
+  margin: 2px 0;
+}
+
+.psy-interpretations {
+  margin-top: 6px;
+}
+
+.psy-interpretations div {
+  margin-bottom: 4px;
+}
+
+.psy-signatures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 40px;
+  margin-top: 40px;
+}
+
+.psy-signature-block {
+  text-align: center;
+}
+
+.psy-signature-line {
+  border-bottom: 1px solid #000;
+  height: 22px;
+  width: 100%;
+  margin: 18px auto 8px;
+}
+
+.psy-footer {
+  margin-top: 16px;
+  font-size: 9.5pt;
+  text-align: center;
+}
+
+.psy-footer-muted {
+  margin-top: 8px;
+  font-size: 9pt;
+  text-align: center;
+}
+
+/* Avoid awkward table splits in print */
+.psy-avoid-break {
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+.psy-table,
+.psy-signatures {
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+.psy-table tr,
+.psy-table td,
+.psy-table th {
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+/* When generating PDF, mimic the print layout so PDF and printed output match */
+.psy-report.pdf-mode .psy-page {
+  padding: 4mm 6mm 6mm;
+}
+
+.psy-report.pdf-mode .psy-hr {
+  margin: 4px 0 6px;
+}
+
+.psy-report.pdf-mode .psy-title {
+  margin: 4px 0 8px;
+  font-size: 12pt;
+}
+
+.psy-report.pdf-mode .psy-section {
+  margin-top: 6px;
+}
+
+.psy-report.pdf-mode .psy-subtitle {
+  margin-top: 6px;
+}
+
+/* Make 16PF page content fit on a single sheet for PDF as well */
+.psy-report.pdf-mode .psy-table-compact {
+  font-size: 8.5pt;
+}
+
+.psy-report.pdf-mode .psy-table-compact th,
+.psy-report.pdf-mode .psy-table-compact td {
+  padding: 1.5px 2.5px;
+}
+
+.psy-report.pdf-mode .psy-interpretations {
+  font-size: 9.5pt;
+  line-height: 1.3;
+  margin-top: 4px;
+}
+
+.psy-report.pdf-mode .psy-footer-muted {
+  margin-top: 4px;
+  font-size: 8pt;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 6mm;
+  }
+
+  html, body {
+    background: #fff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* Hide app chrome that can appear in print */
+  .navbar,
+  .sidebar,
+  .sidebar-overlay,
+  .notification-container,
+  .reports-modal {
+    display: none !important;
+  }
+
+  .content-container {
+    padding-top: 0 !important;
+  }
+
+  .main-content,
+  .main-content.with-sidebar {
+    margin-left: 0 !important;
+    width: 100% !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  .psy-page {
+    padding: 4mm 6mm 6mm;
+  }
+
+  .psy-confidential {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .psy-page.page-break {
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .psy-hr {
+    margin: 4px 0 6px !important;
+  }
+
+  .psy-title {
+    margin: 4px 0 8px !important;
+    font-size: 12pt !important;
+  }
+
+  .psy-section {
+    margin-top: 6px !important;
+  }
+
+  .psy-subtitle {
+    margin-top: 6px !important;
+  }
+
+  /* Make 16PF page content fit on a single sheet */
+  .psy-table-compact {
+    font-size: 8.5pt !important;
+  }
+
+  .psy-table-compact th,
+  .psy-table-compact td {
+    padding: 1.5px 2.5px !important;
+  }
+
+  .psy-interpretations {
+    font-size: 9.5pt !important;
+    line-height: 1.3 !important;
+    margin-top: 4px !important;
+  }
+
+  .psy-footer-muted {
+    margin-top: 4px !important;
+    font-size: 8pt !important;
+  }
+}
+

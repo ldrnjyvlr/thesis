@@ -4,6 +4,20 @@
   padding: 20px;
 }
 
+/* Reports & Analytics accent color #bd7880 */
+.reports-container .btn-primary {
+  background-color: #bd7880;
+  border-color: #bd7880;
+}
+.reports-container .btn-primary:hover {
+  background-color: #c98a92;
+  border-color: #c98a92;
+}
+.reports-container .form-control:focus {
+  border-color: #bd7880;
+  box-shadow: 0 0 0 0.25rem rgba(189, 120, 128, 0.25);
+}
+
 /* Modal Styles */
 .reports-modal {
   position: fixed;
@@ -303,4 +317,10 @@
   color: #495057;
   background-color: #fff;
   border-color: #dee2e6 #dee2e6 #fff;
+}
+
+/* Total Tests card background color */
+.reports-total-tests-card {
+  background-color: #bd7880 !important;
+  border-color: #bd7880 !important;
 }

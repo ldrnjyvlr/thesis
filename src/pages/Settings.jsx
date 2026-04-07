@@ -114,8 +114,8 @@ const Settings = ({ user }) => {
   };
 
   const validatePassword = (password) => {
-    if (password.length < 12) {
-      return 'Password must be at least 12 characters long';
+    if (password.length < 6) {
+      return 'Password must be at least 6 characters long';
     }
     if (!/(?=.*[a-z])/.test(password)) {
       return 'Password must contain at least one lowercase letter';
@@ -195,7 +195,7 @@ const Settings = ({ user }) => {
   if (loading && !profile.full_name) {
     return (
       <div className="d-flex justify-content-center align-items-center" style={{ height: '70vh' }}>
-        <div className="spinner-border" role="status" style={{ color: '#ff6b6b' }}>
+        <div className="spinner-border" role="status" style={{ color: '#bd7880' }}>
           <span className="visually-hidden">Loading...</span>
         </div>
       </div>
@@ -218,10 +218,10 @@ const Settings = ({ user }) => {
             <div className="card-body p-4">
               <div className="d-flex align-items-center">
                 <div className="me-3 p-3 rounded-circle" style={{
-                  background: 'linear-gradient(45deg, #ff6b6b, #ff9068)',
+                  background: '#bd7880',
                   color: 'white'
                 }}>
-                  <FaUser size={24} />
+                  <FaUser size={24} style={{ color: '#fff' }} />
                 </div>
                 <div>
                   <h2 className="mb-1 fw-bold text-dark">Account Settings</h2>
@@ -239,15 +239,15 @@ const Settings = ({ user }) => {
             borderRadius: '1.5rem',
             background: 'rgba(255, 255, 255, 0.95)',
             backdropFilter: 'blur(10px)',
-            boxShadow: '0 4px 24px rgba(255, 107, 107, 0.15)'
+            boxShadow: '0 4px 24px rgba(189, 120, 128, 0.15)'
           }}>
             <div className="card-header border-0" style={{
-              background: 'linear-gradient(90deg, #ff6b6b 0%, #ff9068 100%)',
+              background: '#bd7880',
               color: '#fff',
               borderRadius: '1.5rem 1.5rem 0 0',
               padding: '1.5rem 2rem'
             }}>
-              <h5 className="mb-0 d-flex align-items-center" style={{ fontWeight: 800, letterSpacing: 1 }}>
+              <h5 className="mb-0 d-flex align-items-center" style={{ fontWeight: 800, letterSpacing: 1, color: '#fff' }}>
                 <span style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -257,9 +257,9 @@ const Settings = ({ user }) => {
                   width: 40,
                   height: 40,
                   marginRight: 12,
-                  boxShadow: '0 2px 8px rgba(255, 107, 107, 0.2)'
+                  boxShadow: '0 2px 8px rgba(189, 120, 128, 0.2)'
                 }}>
-                  <FaUser style={{ color: '#ff6b6b', fontSize: 20 }} />
+                  <FaUser style={{ color: '#bd7880', fontSize: 20 }} />
                 </span>
                 Profile Information
               </h5>
@@ -267,7 +267,7 @@ const Settings = ({ user }) => {
             <div className="card-body">
               <form onSubmit={updateProfile}>
                 <div className="mb-3">
-                  <label htmlFor="email" className="form-label fw-bold" style={{ color: '#ff6b6b' }}>Email</label>
+                  <label htmlFor="email" className="form-label fw-bold" style={{ color: '#2c3e50' }}>Email</label>
                   <input
                     type="email"
                     className="form-control"
@@ -276,7 +276,7 @@ const Settings = ({ user }) => {
                     disabled
                     style={{
                       borderRadius: '10px',
-                      border: '2px solid rgba(255, 107, 107, 0.2)',
+                      border: '2px solid rgba(189, 120, 128, 0.2)',
                       padding: '12px 16px',
                       fontSize: '16px'
                     }}
@@ -287,7 +287,7 @@ const Settings = ({ user }) => {
                 </div>
                 
                 <div className="mb-3">
-                  <label htmlFor="full_name" className="form-label fw-bold" style={{ color: '#ff6b6b' }}>Full Name</label>
+                  <label htmlFor="full_name" className="form-label fw-bold" style={{ color: '#2c3e50' }}>Full Name</label>
                   <input
                     type="text"
                     className="form-control"
@@ -298,7 +298,7 @@ const Settings = ({ user }) => {
                     required
                     style={{
                       borderRadius: '10px',
-                      border: '2px solid rgba(255, 107, 107, 0.2)',
+                      border: '2px solid rgba(189, 120, 128, 0.2)',
                       padding: '12px 16px',
                       fontSize: '16px'
                     }}
@@ -316,7 +316,7 @@ const Settings = ({ user }) => {
                   type="submit" 
                   className="btn shadow-sm"
                   style={{
-                    background: 'linear-gradient(45deg, #ff6b6b, #ff9068)',
+                    background: '#bd7880',
                     border: 'none',
                     color: 'white',
                     borderRadius: '15px',
@@ -328,7 +328,7 @@ const Settings = ({ user }) => {
                   onMouseEnter={(e) => {
                     if (!loading) {
                       e.target.style.transform = 'translateY(-2px)';
-                      e.target.style.boxShadow = '0 8px 25px rgba(255, 107, 107, 0.4)';
+                      e.target.style.boxShadow = '0 8px 25px rgba(189, 120, 128, 0.4)';
                     }
                   }}
                   onMouseLeave={(e) => {
@@ -357,15 +357,15 @@ const Settings = ({ user }) => {
             borderRadius: '1.5rem',
             background: 'rgba(255, 255, 255, 0.95)',
             backdropFilter: 'blur(10px)',
-            boxShadow: '0 4px 24px rgba(255, 107, 107, 0.15)'
+            boxShadow: '0 4px 24px rgba(189, 120, 128, 0.15)'
           }}>
             <div className="card-header border-0" style={{
-              background: 'linear-gradient(90deg, #ff9068 0%, #ffcc70 100%)',
+              background: '#bd7880',
               color: '#fff',
               borderRadius: '1.5rem 1.5rem 0 0',
               padding: '1.5rem 2rem'
             }}>
-              <h5 className="mb-0 d-flex align-items-center" style={{ fontWeight: 800, letterSpacing: 1 }}>
+              <h5 className="mb-0 d-flex align-items-center" style={{ fontWeight: 800, letterSpacing: 1, color: '#fff' }}>
                 <span style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -375,9 +375,9 @@ const Settings = ({ user }) => {
                   width: 40,
                   height: 40,
                   marginRight: 12,
-                  boxShadow: '0 2px 8px rgba(255, 144, 104, 0.2)'
+                  boxShadow: '0 2px 8px rgba(189, 120, 128, 0.2)'
                 }}>
-                  <FaLock style={{ color: '#ff9068', fontSize: 20 }} />
+                  <FaLock style={{ color: '#bd7880', fontSize: 20 }} />
                 </span>
                 Change Password
               </h5>
@@ -385,7 +385,7 @@ const Settings = ({ user }) => {
             <div className="card-body">
               <form onSubmit={updatePassword}>
                 <div className="mb-3">
-                  <label htmlFor="new" className="form-label fw-bold" style={{ color: '#ff9068' }}>New Password</label>
+                  <label htmlFor="new" className="form-label fw-bold" style={{ color: '#2c3e50' }}>New Password</label>
                   <div className="input-group">
                     <input
                       type={showPassword.new ? "text" : "password"}
@@ -395,10 +395,10 @@ const Settings = ({ user }) => {
                       value={password.new}
                       onChange={handlePasswordChange}
                       required
-                      minLength="8"
+                      minLength="6"
                       style={{
                         borderRadius: '10px',
-                        border: '2px solid rgba(255, 144, 104, 0.2)',
+                        border: '2px solid rgba(189, 120, 128, 0.2)',
                         padding: '12px 16px',
                         fontSize: '16px'
                       }}
@@ -408,23 +408,23 @@ const Settings = ({ user }) => {
                       className="btn"
                       onClick={() => togglePasswordVisibility('new')}
                       style={{
-                        background: 'linear-gradient(45deg, #ff9068, #ffcc70)',
+                        background: '#bd7880',
                         border: 'none',
                         color: 'white',
                         borderRadius: '0 10px 10px 0',
                         padding: '12px 16px'
                       }}
                     >
-                      {showPassword.new ? <FaEyeSlash /> : <FaEye />}
+                      {showPassword.new ? <FaEyeSlash style={{ color: '#fff' }} /> : <FaEye style={{ color: '#fff' }} />}
                     </button>
                   </div>
                   <small className="form-text text-muted">
-                    {"Password must be at least 12 characters long and contain at least one uppercase letter, one lowercase letter, one number, and one special character (!@#$%^&*()_+-=[]{}|;:,.<>?)."}
+                    {"Password must be at least 6 characters long and contain at least one uppercase letter, one lowercase letter, one number, and one special character (!@#$%^&*()_+-=[]{}|;:,.<>?)."}
                   </small>
                 </div>
                 
                 <div className="mb-3">
-                  <label htmlFor="confirm" className="form-label fw-bold" style={{ color: '#ff9068' }}>Confirm New Password</label>
+                  <label htmlFor="confirm" className="form-label fw-bold" style={{ color: '#2c3e50' }}>Confirm New Password</label>
                   <div className="input-group">
                     <input
                       type={showPassword.confirm ? "text" : "password"}
@@ -434,10 +434,10 @@ const Settings = ({ user }) => {
                       value={password.confirm}
                       onChange={handlePasswordChange}
                       required
-                      minLength="8"
+                      minLength="6"
                       style={{
                         borderRadius: '10px',
-                        border: '2px solid rgba(255, 144, 104, 0.2)',
+                        border: '2px solid rgba(189, 120, 128, 0.2)',
                         padding: '12px 16px',
                         fontSize: '16px'
                       }}
@@ -447,14 +447,14 @@ const Settings = ({ user }) => {
                       className="btn"
                       onClick={() => togglePasswordVisibility('confirm')}
                       style={{
-                        background: 'linear-gradient(45deg, #ff9068, #ffcc70)',
+                        background: '#bd7880',
                         border: 'none',
                         color: 'white',
                         borderRadius: '0 10px 10px 0',
                         padding: '12px 16px'
                       }}
                     >
-                      {showPassword.confirm ? <FaEyeSlash /> : <FaEye />}
+                      {showPassword.confirm ? <FaEyeSlash style={{ color: '#fff' }} /> : <FaEye style={{ color: '#fff' }} />}
                     </button>
                   </div>
                 </div>
@@ -469,7 +469,7 @@ const Settings = ({ user }) => {
                   type="submit" 
                   className="btn shadow-sm"
                   style={{
-                    background: 'linear-gradient(45deg, #ff9068, #ffcc70)',
+                    background: '#bd7880',
                     border: 'none',
                     color: 'white',
                     borderRadius: '15px',
@@ -481,7 +481,7 @@ const Settings = ({ user }) => {
                   onMouseEnter={(e) => {
                     if (!loading) {
                       e.target.style.transform = 'translateY(-2px)';
-                      e.target.style.boxShadow = '0 8px 25px rgba(255, 144, 104, 0.4)';
+                      e.target.style.boxShadow = '0 8px 25px rgba(189, 120, 128, 0.4)';
                     }
                   }}
                   onMouseLeave={(e) => {

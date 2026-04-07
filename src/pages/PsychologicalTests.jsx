@@ -207,7 +207,7 @@ const PsychologicalTests = ({ userRole }) => {
             updated_at: new Date().toISOString()
           }
         ])
-        .select();
+        .select('*, reference_number');
       
       if (insertError) {
         console.error("Error creating patient profile:", insertError);
@@ -306,6 +306,8 @@ const PsychologicalTests = ({ userRole }) => {
   const fetchTests = async () => {
     setLoading(true);
     setDatabaseError(null);
+    // Clear current tests to ensure fresh data
+    setTests([]);
     
     try {
       // Log the start of the fetch operation
@@ -322,7 +324,7 @@ const PsychologicalTests = ({ userRole }) => {
         await debugFetchTests();
       }
       
-      // Initial query
+      // Initial query with cache busting
       let query = supabase
         .from('psychological_tests')
         .select(`
@@ -340,7 +342,7 @@ const PsychologicalTests = ({ userRole }) => {
           workplace_skills,
           workplace_skills_interpretation,
           remarks,
-          personal_info:patient_id (name, age, sex, purpose_of_examination, place_of_birth, civil_status, nationality, religion, occupation, address, educational_attainment, date_of_examination, agency_affiliation, date_of_birth),
+          personal_info:patient_id (name, age, sex, purpose_of_examination, place_of_birth, civil_status, nationality, religion, occupation, address, educational_attainment, date_of_examination, agency_affiliation, date_of_birth, reference_number),
           psychometrician:psychometrician_id (full_name),
           psychologist:psychologist_id (full_name)
         `);
@@ -677,12 +679,101 @@ const PsychologicalTests = ({ userRole }) => {
 
   const handleDelete = async () => {
     try {
-      const { error } = await supabase
+      console.log('Starting delete process for test ID:', selectedTestId);
+      console.log('Current user:', currentUser?.id);
+      console.log('User role:', userRole);
+      
+      // First, let's check if the test exists
+      const { data: existingTest, error: checkError } = await supabase
+        .from('psychological_tests')
+        .select('id, patient_id')
+        .eq('id', selectedTestId)
+        .single();
+      
+      if (checkError) {
+        console.error('Error checking if test exists:', checkError);
+        throw new Error('Test not found: ' + checkError.message);
+      }
+      
+      if (!existingTest) {
+        throw new Error('Test not found in database');
+      }
+      
+      console.log('Test exists, proceeding with delete:', existingTest);
+      
+      // Test if we can read the full record (permission check)
+      const { data: fullTest, error: readError } = await supabase
+        .from('psychological_tests')
+        .select('*')
+        .eq('id', selectedTestId)
+        .single();
+      
+      if (readError) {
+        console.error('Error reading full test record:', readError);
+        throw new Error('Cannot access test record: ' + readError.message);
+      }
+      
+      console.log('Full test record accessible, permissions OK for read');
+      
+      // Now try to delete
+      console.log('Attempting delete with query:', {
+        table: 'psychological_tests',
+        id: selectedTestId
+      });
+      
+      const { data: deleteResult, error } = await supabase
         .from('psychological_tests')
         .delete()
-        .eq('id', selectedTestId);
+        .eq('id', selectedTestId)
+        .select(); // Add select to see what was deleted
 
-      if (error) throw error;
+      console.log('Raw delete response:', { deleteResult, error });
+
+      if (error) {
+        console.error('Delete error:', error);
+        console.error('Error details:', {
+          message: error.message,
+          details: error.details,
+          hint: error.hint,
+          code: error.code
+        });
+        
+        // Check if it's a permission error
+        if (error.code === '42501') {
+          throw new Error('Permission denied: You do not have permission to delete this record');
+        } else if (error.code === '23503') {
+          throw new Error('Cannot delete: This record is referenced by other records');
+        } else {
+          throw new Error(`Delete failed: ${error.message}`);
+        }
+      }
+      
+      // Check if anything was actually deleted
+      if (!deleteResult || deleteResult.length === 0) {
+        console.warn('Delete operation returned no deleted records');
+        throw new Error('Delete operation did not remove any records - possible permission issue');
+      }
+      
+      console.log('Delete result:', deleteResult);
+      
+      // Verify the deletion by checking if the test still exists
+      const { data: verifyTest, error: verifyError } = await supabase
+        .from('psychological_tests')
+        .select('id')
+        .eq('id', selectedTestId)
+        .single();
+      
+      if (verifyError && verifyError.code === 'PGRST116') {
+        // PGRST116 means no rows found, which is what we want
+        console.log('Verification successful: Test has been deleted');
+      } else if (verifyTest) {
+        console.error('Verification failed: Test still exists after delete operation');
+        throw new Error('Delete operation failed - test still exists in database');
+      } else {
+        console.error('Verification error:', verifyError);
+      }
+      
+      console.log('Delete successful in database');
       
       // Log audit event for test deletion
       await logAuditEvent({
@@ -697,15 +788,32 @@ const PsychologicalTests = ({ userRole }) => {
         }
       });
       
+      console.log('Audit event logged');
+      
       // After successful deletion, close the confirmation dialog and refresh the list
       setDeleteConfirmation(false);
       setSelectedTestId(null);
-      fetchTests();
+      
+      // Force refresh the tests list by resetting to page 1 and clearing search
+      setCurrentPage(1);
+      setSearchQuery('');
       
       // Close modal if open
       if (showModal) {
         closeModal();
       }
+      
+      // Show success message
+      alert('Test deleted successfully!');
+      
+      // Force a complete refresh by clearing all state and refetching
+      setTimeout(async () => {
+        console.log('Refreshing data after delete...');
+        // Clear tests state completely
+        setTests([]);
+        await fetchTests();
+        console.log('Data refresh completed');
+      }, 500);
     } catch (error) {
       console.error('Error deleting test:', error);
       alert('Error deleting test: ' + error.message);
@@ -778,7 +886,17 @@ const PsychologicalTests = ({ userRole }) => {
         <div className="d-flex justify-content-between align-items-center mb-4">
           <h4 className="mb-0">Psychological Tests</h4>
           <div>
-           
+            <button
+              className="btn btn-outline-secondary me-2"
+              onClick={() => {
+                console.log('Manual refresh clicked');
+                setTests([]);
+                fetchTests();
+              }}
+              title="Refresh List"
+            >
+              <FaSearch />
+            </button>
             {(userRole === 'admin' || userRole === 'psychometrician' || userRole === 'psychologist') && (
               <button
                 className="btn btn-primary"
@@ -866,7 +984,14 @@ const PsychologicalTests = ({ userRole }) => {
                   ) : tests && tests.length > 0 ? (
                     tests.map((test) => (
                       <tr key={test.id}>
-                        <td>{test.personal_info?.name || 'Unknown'}</td>
+                        <td>
+                          <div>
+                            <div>{test.personal_info?.name || 'Unknown'}</div>
+                            {test.personal_info?.reference_number && (
+                              <div className="text-muted small">Ref: {test.personal_info.reference_number}</div>
+                            )}
+                          </div>
+                        </td>
                         <td>{test.personal_info?.age || 'N/A'}</td>
                         <td>{test.personal_info?.sex || 'N/A'}</td>
                         <td>{test.personal_info?.purpose_of_examination || 'N/A'}</td>
@@ -874,7 +999,24 @@ const PsychologicalTests = ({ userRole }) => {
                         <td>
                           <div className="d-flex">
                             <button
-                              className="btn btn-sm btn-outline-success me-2"
+                              className="btn btn-sm me-2"
+                              style={{
+                                background: '#bd7880',
+                                border: 'none',
+                                color: 'white',
+                                borderRadius: '10px',
+                                padding: '8px 16px',
+                                fontWeight: '500',
+                                transition: 'all 0.3s ease'
+                              }}
+                              onMouseEnter={(e) => {
+                                e.target.style.transform = 'translateY(-2px)';
+                                e.target.style.boxShadow = '0 6px 20px rgba(189, 120, 128, 0.4)';
+                              }}
+                              onMouseLeave={(e) => {
+                                e.target.style.transform = 'translateY(0px)';
+                                e.target.style.boxShadow = '0 2px 10px rgba(0, 0, 0, 0.1)';
+                              }}
                               onClick={() => {
                                 setSelectedTestId(test.id);
                                 handleViewTest(test.id);
@@ -887,14 +1029,52 @@ const PsychologicalTests = ({ userRole }) => {
                             {(userRole === 'psychometrician' || userRole === 'admin') && (
                               <>
                                 <button
-                                  className="btn btn-sm btn-outline-warning me-2"
+                                  className="btn btn-sm me-2"
+                                  style={{
+                                    background: '#bd7880',
+                                    border: 'none',
+                                    color: 'white',
+                                    borderRadius: '10px',
+                                    padding: '8px 16px',
+                                    fontWeight: '500',
+                                    transition: 'all 0.3s ease'
+                                  }}
+                                  onMouseEnter={(e) => {
+                                    e.target.style.transform = 'translateY(-2px)';
+                                    e.target.style.boxShadow = '0 6px 20px rgba(189, 120, 128, 0.4)';
+                                    e.target.style.background = '#c98a92';
+                                  }}
+                                  onMouseLeave={(e) => {
+                                    e.target.style.transform = 'translateY(0px)';
+                                    e.target.style.boxShadow = '0 2px 10px rgba(0, 0, 0, 0.1)';
+                                    e.target.style.background = '#bd7880';
+                                  }}
                                   onClick={() => openModal('edit', test.id)}
                                   title="Edit"
                                 >
                                   <FaEdit />
                                 </button>
                                 <button
-                                  className="btn btn-sm btn-outline-danger"
+                                  className="btn btn-sm"
+                                  style={{
+                                    background: '#bd7880',
+                                    border: 'none',
+                                    color: 'white',
+                                    borderRadius: '10px',
+                                    padding: '8px 16px',
+                                    fontWeight: '500',
+                                    transition: 'all 0.3s ease'
+                                  }}
+                                  onMouseEnter={(e) => {
+                                    e.target.style.transform = 'translateY(-2px)';
+                                    e.target.style.boxShadow = '0 6px 20px rgba(189, 120, 128, 0.4)';
+                                    e.target.style.background = '#c98a92';
+                                  }}
+                                  onMouseLeave={(e) => {
+                                    e.target.style.transform = 'translateY(0px)';
+                                    e.target.style.boxShadow = '0 2px 10px rgba(0, 0, 0, 0.1)';
+                                    e.target.style.background = '#bd7880';
+                                  }}
                                   onClick={() => confirmDelete(test.id)}
                                   title="Delete"
                                 >
@@ -1011,6 +1191,7 @@ const PsychologicalTests = ({ userRole }) => {
           <div className="modal-body">
             <PsychologicalTestForm 
               testId={selectedTest.id}
+              testData={selectedTest}
               userRole={userRole}
               onSuccess={() => {
                 closeModal();
@@ -1038,7 +1219,11 @@ const PsychologicalTests = ({ userRole }) => {
               <table className="table table-bordered">
                 <tbody>
                   <tr>
-                    <td><strong>NAME:</strong> {selectedTest.personal_info?.name || 'N/A'}</td>
+                    <td><strong>NAME:</strong> {selectedTest.personal_info?.name || 'N/A'}<br/>
+                      {selectedTest.personal_info?.reference_number && (
+                        <small className="text-muted">Ref: {selectedTest.personal_info.reference_number}</small>
+                      )}
+                    </td>
                     <td><strong>AGE:</strong> {selectedTest.personal_info?.age || 'N/A'}</td>
                     <td><strong>SEX:</strong> {selectedTest.personal_info?.sex || 'Unspecified'}</td>
                     <td><strong>CIVIL STATUS:</strong> {selectedTest.personal_info?.civil_status || 'Unspecified'}</td>
@@ -1181,7 +1366,11 @@ const PsychologicalTests = ({ userRole }) => {
             <table className="table table-bordered">
               <tbody>
                 <tr>
-                  <td><strong>NAME:</strong> {selectedTest.personal_info?.name || 'N/A'}</td>
+                  <td><strong>NAME:</strong> {selectedTest.personal_info?.name || 'N/A'}<br/>
+                    {selectedTest.personal_info?.reference_number && (
+                      <small className="text-muted">Ref: {selectedTest.personal_info.reference_number}</small>
+                    )}
+                  </td>
                   <td><strong>AGE:</strong> {selectedTest.personal_info?.age || 'N/A'}</td>
                   <td><strong>SEX:</strong> {selectedTest.personal_info?.sex || 'Unspecified'}</td>
                   <td><strong>CIVIL STATUS:</strong> {selectedTest.personal_info?.civil_status || 'Unspecified'}</td>
@@ -1608,7 +1797,7 @@ const PsychologicalTests = ({ userRole }) => {
   const renderReport = () => {
     return (
       <div className="report-view">
-        <div className="d-flex justify-content-between align-items-center mb-4">
+        <div className="d-flex justify-content-between align-items-center mb-4 no-print">
           <h4 className="mb-0">Psychological Test Report</h4>
           <button
             className="btn btn-outline-secondary"
@@ -1668,7 +1857,7 @@ const PsychologicalTests = ({ userRole }) => {
   return (
     <div className="psychological-tests-page">
       {activeTab === 'list' && renderTestsList()}
-      {activeTab === 'view' && renderViewTest()}
+      {activeTab === 'view' && renderReport()}
       {activeTab === 'add' && renderAddTest()}
       {activeTab === 'report' && renderReport()}
       {deleteConfirmation && renderDeleteConfirmation()}

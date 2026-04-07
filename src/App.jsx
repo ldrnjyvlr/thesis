@@ -37,6 +37,7 @@ import CompleteProfile from './pages/CompleteProfile';
 import AppointmentBooking from './pages/AppointmentBooking';
 import AppointmentManagement from './pages/AppointmentManagement';
 import MyAppointments from './pages/MyAppointments';
+import ChildProfiles from './pages/ChildProfiles';
 
 // Psychologist Components
 import TestResultsList from './pages/TestResultsList';
@@ -51,6 +52,7 @@ import Progress from './pages/Progress';
 
 // Audit Logging Components
 import AuditLogsAdmin from './pages/AuditLogsAdmin';
+import HolidayManagement from './pages/HolidayManagement';
 
 // Error Boundary for audit logging
 import ErrorBoundary from './components/ErrorBoundary';
@@ -399,6 +401,7 @@ function App() {
                                   <Route path="/tests/:testType/:testId" element={<TestResultDetail user={user} />} />
                                   <Route path="/book-appointment" element={<AppointmentBooking user={user} />} />
                                   <Route path="/my-appointments" element={<MyAppointments user={user} />} />
+                                  <Route path="/child-profiles" element={<ChildProfiles user={user} />} />
                                 </>
                               )}
                               
@@ -409,6 +412,7 @@ function App() {
                                   <Route path="/psychometricians" element={<PsychometriciansList />} />
                                   <Route path="/psychologists" element={<PsychologistsList />} />
                                   <Route path="/appointment-management" element={<AppointmentManagement user={user} userRole={userRole} />} />
+                                  <Route path="/holiday-management" element={<HolidayManagement user={user} userRole={userRole} />} />
                                   {/* NEW: Add Audit Logs route for admins only */}
                                   <Route path="/audit-logs" element={<AuditLogsAdmin userRole={userRole} />} />
                                 </>

@@ -49,7 +49,7 @@
 }
 
 .form-control:valid {
-  border-color: #38a169;
+  border-color: #ffc4a3;
 }
 
 /* Textarea specific styles */
@@ -223,12 +223,12 @@ textarea.form-control {
 }
 
 .is-valid {
-  border-color: #38a169;
+  border-color: #ffc4a3;
 }
 
 .is-valid:focus {
-  border-color: #38a169;
-  box-shadow: 0 0 0 0.2rem rgba(56, 161, 105, 0.25);
+  border-color: #ffc4a3;
+  box-shadow: 0 0 0 0.2rem rgba(255, 196, 163, 0.25);
 }
 
 /* Form row and column layouts */

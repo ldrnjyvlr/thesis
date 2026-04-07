@@ -8,6 +8,9 @@ import logoImage from '../assets/logo.png';
 const Register = () => {
   const navigate = useNavigate();
   const [formData, setFormData] = useState({
+    first_name: '',
+    middle_name: '',
+    last_name: '',
     full_name: '',
     email: '',
     password: '',
@@ -25,15 +28,39 @@ const Register = () => {
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
-    setFormData({
+    const updatedFormData = {
       ...formData,
       [name]: type === 'checkbox' ? checked : value
-    });
+    };
+
+    // Normalize full name as "Last, First Middle" whenever name parts change
+    const trimmedFirst = (updatedFormData.first_name || '').trim();
+    const trimmedMiddle = (updatedFormData.middle_name || '').trim();
+    const trimmedLast = (updatedFormData.last_name || '').trim();
+
+    let normalizedFullName = '';
+    if (trimmedLast || trimmedFirst || trimmedMiddle) {
+      const firstMiddle = trimmedMiddle
+        ? `${trimmedFirst} ${trimmedMiddle}`.trim()
+        : trimmedFirst;
+
+      if (trimmedLast && firstMiddle) {
+        normalizedFullName = `${trimmedLast}, ${firstMiddle}`;
+      } else {
+        normalizedFullName = [trimmedLast, trimmedFirst, trimmedMiddle]
+          .filter(Boolean)
+          .join(' ');
+      }
+    }
+
+    updatedFormData.full_name = normalizedFullName;
+
+    setFormData(updatedFormData);
   };
 
   const validatePassword = (password) => {
-    if (password.length < 12) {
-      return 'Password must be at least 12 characters long';
+    if (password.length < 6) {
+      return 'Password must be at least 6 characters long';
     }
     if (!/(?=.*[a-z])/.test(password)) {
       return 'Password must contain at least one lowercase letter';
@@ -55,7 +82,7 @@ const Register = () => {
     setError(null);
 
     // Check required fields
-    if (!formData.full_name || !formData.email || !formData.password || !formData.confirm_password) {
+    if (!formData.last_name || !formData.first_name || !formData.email || !formData.password || !formData.confirm_password) {
       setError('All fields are required');
       return false;
     }
@@ -108,7 +135,10 @@ const Register = () => {
         options: {
           data: {
             full_name: formData.full_name,
-            role: formData.role
+            role: formData.role,
+            first_name: formData.first_name,
+            middle_name: formData.middle_name,
+            last_name: formData.last_name
           }
         }
       });
@@ -166,6 +196,10 @@ const Register = () => {
         <div className="p-4">
           <h4 className="text-center mb-4">Create an Account</h4>
           
+          <div className="alert alert-warning mb-3" role="alert">
+            <strong>Important:</strong> You must be at least 18 years old to register and make appointments. Minors are not allowed to make appointments themselves.
+          </div>
+          
           {error && (
             <div className="alert alert-danger" role="alert">
               {error}
@@ -174,20 +208,51 @@ const Register = () => {
           
           <form onSubmit={handleSubmit}>
             <div className="mb-3">
-              <label htmlFor="full_name" className="form-label">Full Name</label>
-              <div className="input-group">
+              <label className="form-label">Full Name (Last, First, Middle)</label>
+              <div className="input-group mb-2">
                 <span className="input-group-text">
                   <FaUser />
                 </span>
                 <input
                   type="text"
                   className="form-control"
-                  id="full_name"
-                  name="full_name"
-                  value={formData.full_name}
+                  id="last_name"
+                  name="last_name"
+                  value={formData.last_name}
                   onChange={handleChange}
-                  placeholder="Enter your full name"
+                  placeholder="Last name"
                   required
+                />
+              </div>
+              <div className="input-group mb-2">
+                <span className="input-group-text">
+                  {/* Empty span to align with icon spacing */}
+                  <span style={{ width: '1em' }}></span>
+                </span>
+                <input
+                  type="text"
+                  className="form-control"
+                  id="first_name"
+                  name="first_name"
+                  value={formData.first_name}
+                  onChange={handleChange}
+                  placeholder="First name"
+                  required
+                />
+              </div>
+              <div className="input-group">
+                <span className="input-group-text">
+                  {/* Empty span to align with icon spacing */}
+                  <span style={{ width: '1em' }}></span>
+                </span>
+                <input
+                  type="text"
+                  className="form-control"
+                  id="middle_name"
+                  name="middle_name"
+                  value={formData.middle_name}
+                  onChange={handleChange}
+                  placeholder="Middle name"
                 />
               </div>
             </div>
@@ -237,7 +302,7 @@ const Register = () => {
                 </button>
               </div>
               <div className="form-text">
-                Password must be at least 12 characters long
+                Password must be at least 6 characters long
               </div>
             </div>
             
@@ -268,23 +333,7 @@ const Register = () => {
               </div>
             </div>
             
-            <div className="mb-3">
-              <label htmlFor="role" className="form-label">Register as</label>
-              <div className="input-group">
-                <span className="input-group-text">
-                  <FaIdCard />
-                </span>
-                <select
-                  className="form-select"
-                  id="role"
-                  name="role"
-                  value={formData.role}
-                  onChange={handleChange}
-                >
-                  <option value="patient">Patient</option>
-                </select>
-              </div>
-            </div>
+          
             
             <div className="mb-3 form-check">
               <input

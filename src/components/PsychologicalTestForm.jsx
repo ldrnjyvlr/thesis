@@ -3,17 +3,20 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { useNavigate } from 'react-router-dom';
 import { FaArrowLeft, FaArrowRight, FaSave, FaCheck } from 'react-icons/fa';
-import { generatePersonalityInterpretations } from '../utils/personalityInterpretationUtils';
 import { useNotification } from '../contexts/NotificationContext';
 import { logAuditEvent, AUDIT_ACTIONS, RESOURCE_TYPES } from '../utils/auditLogger';
+import { sendTestResultEmail } from '../utils/sendTestResultEmail';
+import {
+  getCompositeWorkplaceRating,
+  getWorkplaceSkillInterpretation
+} from '../utils/interpretationUtils';
 
-const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
+const PsychologicalTestForm = ({ testId = null, onSuccess, userRole, testData = null }) => {
   const navigate = useNavigate();
   const { showSuccess, showError } = useNotification();
   const [loading, setLoading] = useState(false);
   const [patients, setPatients] = useState([]);
   const [availablePatients, setAvailablePatients] = useState([]);
-  const [step, setStep] = useState(1);
   const [formErrors, setFormErrors] = useState({});
   const [currentUser, setCurrentUser] = useState(null);
   const [currentPatient, setCurrentPatient] = useState(null);
@@ -162,6 +165,25 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
       fetchTestData();
     }
   }, [testId]);
+
+  // Populate form data when in edit mode
+  useEffect(() => {
+    if (testData) {
+      setFormData({
+        ...formData,
+        ...testData,
+        // Ensure nested objects are properly handled
+        personality_factors: testData.personality_factors || formData.personality_factors,
+        personality_interpretations: testData.personality_interpretations || formData.personality_interpretations,
+        workplace_skills: testData.workplace_skills || formData.workplace_skills
+      });
+      
+      // Set the selected patient if we have patient info
+      if (testData.personal_info) {
+        setSelectedPatient(testData.personal_info);
+      }
+    }
+  }, [testData]);
   
   // Update personality interpretations when patient or scores change
   useEffect(() => {
@@ -252,31 +274,116 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
   // Fetch patients
   const fetchPatients = async () => {
     try {
-      // Fetch all patients
+      console.log('Fetching patients...');
+
+      // Determine current user + role (for role-based filtering)
+      const { data: session } = await supabase.auth.getSession();
+      const currentUserId = session?.session?.user?.id ?? null;
+
+      let currentRole = null;
+      if (currentUserId) {
+        const { data: roleData, error: roleError } = await supabase
+          .from('user_roles')
+          .select('role')
+          .eq('user_id', currentUserId)
+          .single();
+
+        if (roleError) {
+          console.warn('Error fetching current user role (continuing without role filter):', roleError);
+        } else {
+          currentRole = roleData?.role ?? null;
+        }
+      }
+      
+      // First, get all user IDs that are patients
+      const { data: patientUserIds, error: roleError } = await supabase
+        .from('user_roles')
+        .select('user_id')
+        .eq('role', 'patient');
+        
+      if (roleError) {
+        console.error('Error fetching patient user IDs:', roleError);
+        throw roleError;
+      }
+      
+      console.log('Patient user IDs:', patientUserIds);
+      
+      if (!patientUserIds || patientUserIds.length === 0) {
+        console.log('No patients found in user_roles table');
+        console.log('DEBUG: Fetching all personal_info records to see what exists...');
+        
+        // Debug: Show all personal_info records
+        const { data: allPersonalInfo, error: debugError } = await supabase
+          .from('personal_info')
+          .select('id, name, age, sex, user_id')
+          .order('name');
+          
+        console.log('DEBUG: All personal_info records:', allPersonalInfo);
+        
+        // Debug: Show all user_roles records
+        const { data: allRoles, error: rolesError } = await supabase
+          .from('user_roles')
+          .select('user_id, role');
+          
+        console.log('DEBUG: All user_roles records:', allRoles);
+        
+        setPatients([]);
+        setAvailablePatients([]);
+        return;
+      }
+      
+      // Extract user IDs
+      const userIds = patientUserIds.map(role => role.user_id);
+      
+      // Now fetch personal_info for those user IDs
       const { data: allPatients, error: patientError } = await supabase
         .from('personal_info')
         .select('id, name, age, sex')
+        .in('user_id', userIds)
         .order('name');
 
-      if (patientError) throw patientError;
+      console.log('All patients from personal_info:', allPatients);
+
+      if (patientError) {
+        console.error('Error fetching patient personal info:', patientError);
+        throw patientError;
+      }
 
       setPatients(allPatients || []);
 
-      // Fetch all psychological tests
-      const { data: tests, error: testError } = await supabase
-        .from('psychological_tests')
-        .select('patient_id');
+      // Fetch appointments for psychological test – only show patients who booked/appointed this service
+      let appointmentQuery = supabase
+        .from('appointments')
+        .select('patient_id')
+        .eq('appointment_type', 'psychological_test');
 
-      if (testError) throw testError;
+      // Exclude cancelled appointments from patient selection
+      appointmentQuery = appointmentQuery.neq('status', 'cancelled');
 
-      // Get patient IDs that already have a test
-      const testedPatientIds = new Set((tests || []).map(t => t.patient_id));
+      // Psychometricians should only see patients assigned to them
+      if (currentRole === 'psychometrician' && currentUserId) {
+        appointmentQuery = appointmentQuery.eq('psychometrician_id', currentUserId);
+      }
 
-      // Filter patients who do NOT have a test
-      const filtered = (allPatients || []).filter(
-        p => !testedPatientIds.has(p.id)
+      const { data: appointments, error: appointmentError } = await appointmentQuery;
+
+      if (appointmentError) {
+        console.error('Error fetching psychological test appointments:', appointmentError);
+        setPatients(allPatients || []);
+        setAvailablePatients(allPatients || []);
+        return;
+      }
+
+      // Unique patient IDs who have a psychological test appointment (booked or scheduled)
+      const appointedPatientIds = new Set(
+        (appointments || []).map(a => a.patient_id).filter(Boolean)
       );
 
+      // Only show patients who have an appointment for psychological test
+      const filtered = (allPatients || []).filter(p => appointedPatientIds.has(p.id));
+
+      console.log('Available patients (with psychological test appointment):', filtered);
+      setPatients(filtered);
       setAvailablePatients(filtered);
     } catch (error) {
       console.error('Error fetching patients:', error);
@@ -312,7 +419,7 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
       return;
     }
 
-    // Handle WSS summary type dropdown
+    // Handle WSS summary type dropdown (manual override allowed)
     if (name === 'workplace_skills.summary_type') {
       setFormData({
         ...formData,
@@ -321,7 +428,7 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
           summary_type: value
         }
       });
-      // Generate summary based on selected type
+      // Regenerate summary from database based on the chosen rating
       generateWorkplaceSkillsSummary(value);
       return;
     }
@@ -349,8 +456,78 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
     }
   };
 
+  // Helper to build interpretation text from DB template
+  const buildCFITInterpretationFromTemplate = (template, lastName, pronouns) => {
+    if (!template) return '';
+    
+    let text = template;
+    const replacements = {
+      '{{LastName}}': lastName,
+      '{{lastName}}': lastName,
+      '{{subjectPronoun}}': pronouns.subject,
+      '{{objectPronoun}}': pronouns.object,
+      '{{possessivePronoun}}': pronouns.possessive,
+      '{{reflexivePronoun}}': pronouns.reflexive
+    };
+    
+    Object.entries(replacements).forEach(([key, value]) => {
+      if (!value) return;
+      text = text.split(key).join(value);
+    });
+    
+    return text;
+  };
+
+  // Determine IQ classification band for CFIT
+  const getCFITClassification = (iqEquivalent) => {
+    if (!iqEquivalent || Number.isNaN(Number(iqEquivalent))) return null;
+    const iq = Number(iqEquivalent);
+
+    if (iq >= 130) return 'Very Superior';
+    if (iq >= 121) return 'Superior';
+    if (iq >= 111) return 'Above Average';
+    if (iq >= 104) return 'High Average';
+    if (iq >= 96)  return 'Average';
+    if (iq >= 89)  return 'Low Average';
+    if (iq >= 79)  return 'Below Average';
+    if (iq >= 72)  return 'Low';
+    if (iq >= 1)   return 'Very Low';
+    return null;
+  };
+
+  // Fetch CFIT interpretation template from database based on IQ band
+  const fetchCFITInterpretationFromDB = async (iqEquivalent) => {
+    try {
+      const classification = getCFITClassification(iqEquivalent);
+      if (!classification || !selectedPatient) return '';
+
+      const { data, error } = await supabase
+        .from('cfit_interpretations')
+        .select('template')
+        .eq('classification', classification)
+        .single();
+
+      if (error) {
+        console.error('Error fetching CFIT interpretation from DB:', error);
+        return '';
+      }
+
+      const lastName = getLastName(selectedPatient?.name);
+      const pronouns = getPronouns(selectedPatient?.sex);
+
+      return buildCFITInterpretationFromTemplate(
+        data?.template || '',
+        lastName,
+        pronouns
+      );
+    } catch (error) {
+      console.error('Unexpected error fetching CFIT interpretation from DB:', error);
+      return '';
+    }
+  };
+
   // Auto-calculate CFIT based on raw score
-  const calculateCFIT = (rawScore) => {
+  const calculateCFIT = async (rawScore) => {
     const score = parseInt(rawScore);
     if (!score || !selectedPatient) {
       setFormData(prev => ({
@@ -378,101 +555,112 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
         return; // Should not happen
       }
 
-      // Update form data
+      // Get DB-driven interpretation (fallback to empty string on error)
+      const dbInterpretation = await fetchCFITInterpretationFromDB(iqEquivalent);
+
       setFormData(prev => ({
         ...prev,
         cfit_iq_equivalent: iqEquivalent.toString(),
         cfit_percentile: percentile.toString(),
-        cfit_interpretation: generateCFITInterpretation(iqEquivalent)
+        cfit_interpretation: dbInterpretation || ""
       }));
       return;
     }
 
-    // Generate personalized interpretation
-    const interpretation = generateCFITInterpretation(conversionData.iq);
+    // Generate DB-driven interpretation
+    const interpretation = await fetchCFITInterpretationFromDB(conversionData.iq);
 
     // Update form data
     setFormData(prev => ({
       ...prev,
       cfit_iq_equivalent: conversionData.iq.toString(),
       cfit_percentile: conversionData.percentile.toString(),
-      cfit_interpretation: interpretation
+      cfit_interpretation: interpretation || ""
     }));
   };
-
-  const generateCFITInterpretation = (iqEquivalent) => {
-    const pronouns = getPronouns(selectedPatient?.sex);
-    const lastName = getLastName(selectedPatient?.name);
-    
-    let interpretation = "";
-    if (iqEquivalent >= 121) {
-      interpretation = `${lastName} obtained a "Superior" score on the Culture Fair Intelligence Test which indicates exceptional ability to perceive relationships in shapes and figures. This signifies high mental efficiency to acquire and use knowledge for solving problems and adapting to the world. ${lastName} is fully equipped with the ability to think abstractly and the capacity to effortlessly create solutions to ${pronouns.possessive} daily problems..`;
-    } else if (iqEquivalent >= 111) {
-      interpretation = `${lastName} obtained an "Above Average" score on the Culture Fair Intelligence Test which indicates an outstanding ability to perceive relationships in shapes and in figures. This signifies ${pronouns.possessive} competence involving different perceptual tasks indicative of her above average non-verbal intelligence. ${lastName} can learn new things without difficulty and apply appropriate knowledge as the situation requires.`;
-    } else if (iqEquivalent >= 104) {
-      interpretation = `${lastName} obtained a "High Average" score on the Culture Fair Intelligence Test which indicates a more than satisfactory ability to perceive relationships in shapes and in figures. This revealed ${pronouns.possessive} ability with different perceptual tasks that measure ${pronouns.possessive} composite non-verbal intelligence. ${lastName} can learn new things without difficulty and apply appropriate knowledge as the situation requires.`;
-    } else if (iqEquivalent >= 96) {
-      interpretation = `${lastName} obtained an "Average" score on the Culture Fair Intelligence Test which indicates a satisfactory ability to perceive relationships in shapes and in figures. This signifies that ${lastName} is adequately equipped with the necessary aptitude to execute job related tasks that involve cognitive ability as well as perceiving relationships in shapes and figures.`;
-    } else if (iqEquivalent >= 89) {
-      interpretation = `${lastName} obtained a "Low Average" score on the Culture Fair Intelligence Test which indicates a slight ineptness in perceiving relationships in shapes and in figures. ${lastName} may need a considerable time and effort to apply knowledge and to learn new things.`;
-    } else if (iqEquivalent >= 79) {
-      interpretation = `${lastName} obtained a "Below Average" score on the Culture Fair Intelligence Test which indicates ineptness in perceiving relationships between shapes and figures. ${lastName} may need a considerable time and effort to apply knowledge and to learn new things.`;
-    } else if (iqEquivalent >= 72) {
-      interpretation = `${lastName} obtained a "Low" score on the Culture Fair Intelligence Test which indicates ineptness in perceiving relationships between shapes and figures. ${lastName} may need a considerable time and effort to apply knowledge and to learn new things.`;
-    } else if (iqEquivalent >= 1) {
-      interpretation = `${lastName} obtained a "Very Low" score on the Culture Fair Intelligence Test which indicates ineptness in perceiving relationships between shapes and figures. ${lastName} may need a considerable time and effort to apply knowledge and to learn new things.`;
-    } else {
-      interpretation = `${lastName} obtained a score outside the standard range for the Culture Fair Intelligence Test.`;
-    }
-    
-    return interpretation;
-  };
   
-  // Generate personality interpretations based on scores
-  const generatePersonalityInterpretationsForm = () => {
+  // Generate personality interpretations based on scores (database-driven)
+  const generatePersonalityInterpretationsForm = async () => {
     if (!selectedPatient) return;
     
-    const interpretations = generatePersonalityInterpretations(
-      formData.personality_factors,
-      selectedPatient.name,
-      selectedPatient.sex
-    );
-    
-    setFormData(prev => ({
-      ...prev,
-      personality_interpretations: interpretations
-    }));
-  };
-  
-  // Generate workplace skills summary based on dropdown selection
-  const generateWorkplaceSkillsSummary = (summaryType = null) => {
-    const { workplace_skills } = formData;
-    const selectedType = summaryType || workplace_skills.summary_type;
-    
-    // Generate personalized summary based on selected type
-    let summary = "";
-    if (selectedPatient) {
+    try {
+      // Fetch all 16PF templates once per update
+      const { data, error } = await supabase
+        .from('personality_factor_interpretations')
+        .select('factor_key, score_band, template');
+
+      if (error) {
+        console.error('Error fetching personality factor interpretations from DB:', error);
+        return;
+      }
+
       const lastName = getLastName(selectedPatient.name);
       const pronouns = getPronouns(selectedPatient.sex);
-      
-      if (selectedType === "above_average") {
-        summary = `${lastName} obtained a composite rating of "Above Average." This signifies that ${lastName} has competence and the necessary abilities and skills needed in the different areas of workplace success across industries and job levels.`;
-      } else if (selectedType === "below_average") {
-        summary = `${lastName} obtained a composite rating of "Below Average". This signifies that ${lastName} has significant limitations in the different areas of workplace success across industries and job levels.`;
-      } else {
-        summary = `${lastName} obtained a composite rating of "Average." This signifies that though ${lastName} has the necessary abilities and skills needed in the different areas of workplace success across industries and job levels, further improvement and development is needed.`;
-      }
+
+      // Build lookup map: `${factor_key}_${score_band}` -> template
+      const templateMap = {};
+      (data || []).forEach(row => {
+        const key = `${row.factor_key}_${row.score_band}`;
+        templateMap[key] = row.template;
+      });
+
+      const newInterpretations = {};
+
+      Object.entries(formData.personality_factors).forEach(([factor, value]) => {
+        const score = parseInt(value);
+        if (!score || Number.isNaN(score)) {
+          newInterpretations[factor] = '';
+          return;
+        }
+
+        const band = score >= 6 ? 'high' : 'low';
+        const templateKey = `${factor}_${band}`;
+        const template = templateMap[templateKey] || '';
+
+        // Reuse CFIT-style templating for personalization
+        newInterpretations[factor] = buildCFITInterpretationFromTemplate(
+          template,
+          lastName,
+          pronouns
+        );
+      });
+
+      setFormData(prev => ({
+        ...prev,
+        personality_interpretations: newInterpretations
+      }));
+    } catch (err) {
+      console.error('Unexpected error generating personality interpretations from DB:', err);
     }
-    
-    // Update the formData with the new summary
-    setFormData({
-      ...formData,
-      workplace_skills: {
-        ...workplace_skills,
-        summary_type: selectedType,
-        summary: summary
+  };
+  
+  // Generate workplace skills summary using database-driven templates.
+  // If forcedType is provided, use that rating; otherwise compute composite from skills.
+  const generateWorkplaceSkillsSummary = async (forcedType = null) => {
+    try {
+      const { workplace_skills } = formData;
+      let rating = forcedType;
+
+      if (!rating) {
+        rating = getCompositeWorkplaceRating(workplace_skills);
       }
-    });
+
+      const summary = await getWorkplaceSkillInterpretation('summary', rating);
+
+      setFormData(prev => ({
+        ...prev,
+        workplace_skills: {
+          ...prev.workplace_skills,
+          summary_type: rating,
+          summary: summary || prev.workplace_skills.summary
+        }
+      }));
+
+      return summary;
+    } catch (error) {
+      console.error('Error generating workplace skills summary from DB:', error);
+      return '';
+    }
   };
   
   // Validate form
@@ -480,12 +668,9 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
     const errors = {};
     
     if (!formData.patient_id) errors.patient_id = 'Patient is required';
-    
-    if (step === 2) {
-      if (!formData.cfit_raw_score) errors.cfit_raw_score = 'Raw score is required';
-      if (!formData.cfit_iq_equivalent) errors.cfit_iq_equivalent = 'IQ Equivalent is required';
-      if (!formData.cfit_percentile) errors.cfit_percentile = 'Percentile is required';
-    }
+    if (!formData.cfit_raw_score) errors.cfit_raw_score = 'Raw score is required';
+    if (!formData.cfit_iq_equivalent) errors.cfit_iq_equivalent = 'IQ Equivalent is required';
+    if (!formData.cfit_percentile) errors.cfit_percentile = 'Percentile is required';
     
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
@@ -503,9 +688,9 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
     try {
       setLoading(true);
       
-      // Generate workplace skills summary if not set
+      // Generate workplace skills summary from DB if not set
       if (!formData.workplace_skills.summary) {
-        generateWorkplaceSkillsSummary();
+        await generateWorkplaceSkillsSummary();
       }
       
       // Prepare data for saving
@@ -523,42 +708,83 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
         updated_at: new Date()
       };
       
+      let savedTestId = testId;
+      
       if (testId) {
-        const { error } = await supabase
+        // Update existing record
+        const { data, error } = await supabase
           .from('psychological_tests')
           .update(testData)
-          .eq('id', testId);
+          .eq('id', testId)
+          .select();
           
         if (error) throw error;
+        
+        // Log audit event for test update
+        await logAuditEvent({
+          actionType: AUDIT_ACTIONS.UPDATE,
+          resourceType: RESOURCE_TYPES.TEST_RESULT,
+          resourceId: testId,
+          description: 'Psychological test record updated',
+          details: {
+            test_id: testId,
+            test_type: 'psychological',
+            patient_id: testData.patient_id,
+            updated_by_user: currentUser?.id,
+            user_role: userRole
+          }
+        });
+        
+        console.log('Test updated:', data);
       } else {
+        // Create new record
         testData.created_at = new Date();
         
-        const { data, error } = await supabase
+        const { data: newTestData, error } = await supabase
           .from('psychological_tests')
           .insert([testData])
           .select();
           
         if (error) throw error;
+        savedTestId = newTestData[0]?.id;
         
         // Log audit event for test creation
         await logAuditEvent({
           actionType: AUDIT_ACTIONS.CREATE,
           resourceType: RESOURCE_TYPES.TEST_RESULT,
-          resourceId: data[0]?.id,
+          resourceId: savedTestId,
           description: 'Psychological test record created',
           details: {
-            test_id: data[0]?.id,
+            test_id: savedTestId,
             test_type: 'psychological',
             patient_id: testData.patient_id,
-            created_by_user: testData.psychologist_id,
+            created_by_user: currentUser?.id,
             user_role: userRole
           }
         });
         
-        console.log('New test created:', data);
+        console.log('New test created:', newTestData);
       }
       
-      showSuccess('Test data saved successfully!');
+      // Send email notification to patient
+      try {
+        const emailResult = await sendTestResultEmail(
+          testData.patient_id,
+          'psychological',
+          savedTestId
+        );
+        
+        if (!emailResult.success) {
+          console.warn('Failed to send test result notification email:', emailResult.error);
+          // Don't show error to user as the test was saved successfully
+          // Email failure is not critical
+        }
+      } catch (emailError) {
+        console.error('Error sending test result notification email:', emailError);
+        // Don't show error to user as the test was saved successfully
+      }
+      
+      showSuccess(testId ? 'Test data updated successfully!' : 'Test data saved successfully!');
       
       if (onSuccess) {
         onSuccess();
@@ -573,45 +799,51 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
     }
   };
   
-  // Move to next/previous step
-  const nextStep = () => {
-    if (validateForm()) {
-      setStep(step + 1);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
   
-  const prevStep = () => {
-    setStep(step - 1);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-  
-  // Render patient info step
-  const renderPatientInfo = () => {
+  // Render patient info content (without step navigation)
+  const renderPatientInfoContent = () => {
     return (
-      <div className="patient-info-step">
-        <h5 className="mb-4">Patient Information</h5>
-        
+      <div className="patient-info-content">
         <div className="mb-3">
-          <label htmlFor="patient_id" className="form-label">Patient *</label>
-          <select
-            id="patient_id"
-            name="patient_id"
-            className={`form-select ${formErrors.patient_id ? 'is-invalid' : ''}`}
-            value={formData.patient_id}
-            onChange={handleInputChange}
-            disabled={userRole === 'patient'}
-            required
-          >
-            <option value="">Select Patient</option>
-            {availablePatients.map(patient => (
-              <option key={patient.id} value={patient.id}>
-                {patient.name} ({patient.age} / {patient.sex})
-              </option>
-            ))}
-          </select>
-          {formErrors.patient_id && (
-            <div className="invalid-feedback">{formErrors.patient_id}</div>
+          <label className="form-label">Patient Information</label>
+          {testData ? (
+            // Show patient info as read-only when editing
+            <div className="form-control-plaintext bg-light p-3 rounded border">
+              <div className="row">
+                <div className="col-md-4">
+                  <strong>Name:</strong> {selectedPatient?.name || testData.personal_info?.name || 'N/A'}
+                </div>
+                <div className="col-md-4">
+                  <strong>Age:</strong> {selectedPatient?.age || testData.personal_info?.age || 'N/A'}
+                </div>
+                <div className="col-md-4">
+                  <strong>Sex:</strong> {selectedPatient?.sex || testData.personal_info?.sex || 'N/A'}
+                </div>
+              </div>
+            </div>
+          ) : (
+            // Show dropdown when creating new test
+            <>
+              <select
+                id="patient_id"
+                name="patient_id"
+                className={`form-select ${formErrors.patient_id ? 'is-invalid' : ''}`}
+                value={formData.patient_id}
+                onChange={handleInputChange}
+                disabled={userRole === 'patient'}
+                required
+              >
+                <option value="">Select Patient</option>
+                {availablePatients.map(patient => (
+                  <option key={patient.id} value={patient.id}>
+                    {patient.name} ({patient.age} / {patient.sex})
+                  </option>
+                ))}
+              </select>
+              {formErrors.patient_id && (
+                <div className="invalid-feedback">{formErrors.patient_id}</div>
+              )}
+            </>
           )}
         </div>
         
@@ -626,27 +858,14 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
             onChange={handleInputChange}
           />
         </div>
-        
-        
-        <div className="d-flex justify-content-end mt-4">
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={nextStep}
-          >
-            Next <FaArrowRight className="ms-1" />
-          </button>
-        </div>
       </div>
     );
   };
   
-  // Render CFIT step - UPDATED with auto-calculation and reordered fields
-  const renderCFITData = () => {
+  // Render CFIT content (without step navigation)
+  const renderCFITContent = () => {
     return (
-      <div className="cfit-data-step">
-        <h5 className="mb-4">Culture Fair Intelligence Test (CFIT)</h5>
-        
+      <div className="cfit-content">
         <div className="row mb-3">
           <div className="col-md-4">
             <label htmlFor="cfit_raw_score" className="form-label">Raw Score *</label>
@@ -662,7 +881,7 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
               }}
               required
               min="1"
-              max="49" // <-- Limit raw score to 49 only
+              max="49"
             />
             {formErrors.cfit_raw_score && (
               <div className="invalid-feedback">{formErrors.cfit_raw_score}</div>
@@ -678,7 +897,7 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
               name="cfit_iq_equivalent"
               className={`form-control ${formErrors.cfit_iq_equivalent ? 'is-invalid' : ''}`}
               value={formData.cfit_iq_equivalent}
-              readOnly // <-- Make this field read-only
+              readOnly
               required
             />
             {formErrors.cfit_iq_equivalent && (
@@ -695,7 +914,7 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
               name="cfit_percentile"
               className={`form-control ${formErrors.cfit_percentile ? 'is-invalid' : ''}`}
               value={formData.cfit_percentile}
-              readOnly // <-- Make this field read-only
+              readOnly
               required
             />
             {formErrors.cfit_percentile && (
@@ -732,29 +951,12 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
             return "Extremely Low (Below 70)";
           })()}
         </div>
-        
-        <div className="d-flex justify-content-between mt-4">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={prevStep}
-          >
-            <FaArrowLeft className="me-1" /> Back
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={nextStep}
-          >
-            Next <FaArrowRight className="ms-1" />
-          </button>
-        </div>
       </div>
     );
   };
   
-  // Render personality factors step with enhanced blue-filled range sliders
-  const renderPersonalityData = () => {
+  // Render personality factors content (without step navigation)
+  const renderPersonalityContent = () => {
     const personalityFactors = [
       { key: 'warmth', label: 'A (Warmth)' },
       { key: 'reasoning', label: 'B (Reasoning)' },
@@ -775,7 +977,7 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
     ];
 
     return (
-      <div className="personality-data-step">
+      <div className="personality-data-content">
         <style jsx>{`
           /* Enhanced range slider styling with blue fill */
           .custom-range-wrapper {
@@ -964,7 +1166,7 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
                         className="custom-range"
                         min="1"
                         max="10"
-                        step="1"
+                        step={1}
                         id={`personality_factors.${key}`}
                         name={`personality_factors.${key}`}
                         value={formData.personality_factors[key]}
@@ -1010,35 +1212,16 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
           </div>
         </div>
         
-        <div className="d-flex justify-content-between mt-4">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={prevStep}
-          >
-            <FaArrowLeft className="me-1" /> Back
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={nextStep}
-          >
-            Next <FaArrowRight className="ms-1" />
-          </button>
-        </div>
       </div>
     );
   };
   
-  // Render workplace skills step
-  const renderWorkplaceSkills = () => {
+  // Render workplace skills content (without step navigation)
+  const renderWorkplaceSkillsContent = () => {
     return (
-      <div className="workplace-skills-step">
-        <h5 className="mb-4">Workplace Skills Survey (WSS)</h5>
-        
-        <div className="card mb-4">
-          <div className="card-body">
-            <table className="table table-bordered">
+      <div className="workplace-skills-content">
+        <div className="table-responsive">
+          <table className="table table-bordered">
               <thead className="table-light">
                 <tr>
                   <th>Workplace Skill</th>
@@ -1174,8 +1357,7 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
                   </td>
                 </tr>
               </tbody>
-            </table>
-          </div>
+          </table>
         </div>
         
         <div className="mb-3">
@@ -1190,205 +1372,80 @@ const PsychologicalTestForm = ({ testId = null, onSuccess, userRole }) => {
           ></textarea>
         </div>
         
-        <div className="d-flex justify-content-between mt-4">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={prevStep}
-          >
-            <FaArrowLeft className="me-1" /> Back
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={nextStep}
-          >
-            Next <FaArrowRight className="ms-1" /> Preview Report
-          </button>
-        </div>
       </div>
     );
   };
   
-  // Render preview step
-  const renderPreview = () => {
-    const patient = patients.find(p => p.id === formData.patient_id);
-    
-    return (
-      <div className="preview-step">
-        <h5 className="mb-4">Preview & Submit Test Results</h5>
-        
-        <div className="card mb-3">
-          <div className="card-header bg-primary text-white">
-            <h6 className="mb-0">Patient Information</h6>
-          </div>
-          <div className="card-body">
-            <div className="row">
-              <div className="col-md-6">
-                <p><strong>Name:</strong> {patient?.name}</p>
-                <p><strong>Age:</strong> {patient?.age}</p>
-                <p><strong>Sex:</strong> {patient?.sex}</p>
-              </div>
-              <div className="col-md-6">
-                <p><strong>Date of Examination:</strong> {formData.date_of_examination}</p>
-              </div>
-            </div>
-          </div>
-        </div>
-        
-        <div className="card mb-3">
-          <div className="card-header bg-primary text-white">
-            <h6 className="mb-0">Culture Fair Intelligence Test (CFIT)</h6>
-          </div>
-          <div className="card-body">
-            <div className="row mb-3">
-              <div className="col-md-4">
-                <strong>Raw Score:</strong> {formData.cfit_raw_score}
-              </div>
-              <div className="col-md-4">
-                <strong>IQ Equivalent:</strong> {formData.cfit_iq_equivalent}
-              </div>
-              <div className="col-md-4">
-                <strong>Percentile:</strong> {formData.cfit_percentile}
-              </div>
-            </div>
-            <div>
-              <strong>Interpretation:</strong>
-              <p className="mt-2">{formData.cfit_interpretation}</p>
-            </div>
-          </div>
-        </div>
-        
-        <div className="card mb-3">
-          <div className="card-header bg-primary text-white">
-            <h6 className="mb-0">16 Personality Factors (16PF)</h6>
-          </div>
-          <div className="card-body">
-            {Object.entries(formData.personality_factors).map(([factor, score]) => {
-              const interpretation = formData.personality_interpretations[factor];
-              const factorLabels = {
-                warmth: 'A (Warmth)',
-                reasoning: 'B (Reasoning)',
-                emotionalStability: 'C (Emotional Stability)',
-                dominance: 'E (Dominance)',
-                liveliness: 'F (Liveliness)',
-                ruleConsciousness: 'G (Rule-Consciousness)',
-                socialBoldness: 'H (Social Boldness)',
-                sensitivity: 'I (Sensitivity)',
-                vigilance: 'L (Vigilance)',
-                abstractedness: 'M (Abstractedness)',
-                privateness: 'N (Privateness)',
-                apprehension: 'O (Apprehension)',
-                opennessToChange: 'Q1 (Openness to Change)',
-                selfReliance: 'Q2 (Self-Reliance)',
-                perfectionism: 'Q3 (Perfectionism)',
-                tension: 'Q4 (Tension)'
-              };
-              
-              return (
-                <div key={factor} className="mb-3">
-                  <strong>{factorLabels[factor]}: Score {score}</strong>
-                  {interpretation && <p className="ms-3">{interpretation}</p>}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-        
-        <div className="card mb-3">
-          <div className="card-header bg-primary text-white">
-            <h6 className="mb-0">Workplace Skills Survey (WSS)</h6>
-          </div>
-          <div className="card-body">
-            <div className="mb-3">
-              <strong>Ratings:</strong>
-              <ul>
-                <li>Communication: {formData.workplace_skills.communication.replace('_', ' ')}</li>
-                <li>Adapting to Change: {formData.workplace_skills.adaptingToChange.replace('_', ' ')}</li>
-                <li>Problem Solving: {formData.workplace_skills.problemSolving.replace('_', ' ')}</li>
-                <li>Work Ethics: {formData.workplace_skills.workEthics.replace('_', ' ')}</li>
-                <li>Technological Literacy: {formData.workplace_skills.technologicalLiteracy.replace('_', ' ')}</li>
-                <li>Teamwork: {formData.workplace_skills.teamwork.replace('_', ' ')}</li>
-              </ul>
-            </div>
-            <div>
-              <strong>Summary Type:</strong> {formData.workplace_skills.summary_type.replace('_', ' ')}
-            </div>
-            <div className="mt-2">
-              <strong>Summary:</strong>
-              <p>{formData.workplace_skills.summary}</p>
-            </div>
-          </div>
-        </div>
-        
-        <div className="card mb-3">
-          <div className="card-header bg-primary text-white">
-            <h6 className="mb-0">Remarks</h6>
-          </div>
-          <div className="card-body">
-            <p>{formData.remarks}</p>
-          </div>
-        </div>
-        
-        <div className="d-flex justify-content-between mt-4">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={prevStep}
-          >
-            <FaArrowLeft className="me-1" /> Back
-          </button>
-          <button
-            type="submit"
-            className="btn btn-success"
-            onClick={handleSubmit}
-            disabled={loading}
-          >
-            {loading ? (
-              <>
-                <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
-                Saving...
-              </>
-            ) : (
-              <>
-                <FaSave className="me-1" /> Save Test Report
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-    );
-  };
   
   return (
-    <div className="psychological-test-form">
-      <h4 className="mb-4">{testId ? 'Edit Psychological Test' : 'New Psychological Test'}</h4>
-      
-      <div className="progress mb-4">
-        <div 
-          className="progress-bar" 
-          role="progressbar" 
-          style={{ width: `${(step / 5) * 100}%` }}
-          aria-valuenow={step} 
-          aria-valuemin="1" 
-          aria-valuemax="5"
-        >
-          Step {step} of 5
+    <form onSubmit={handleSubmit}>
+      {/* Patient Information Section */}
+      <div className="card mb-4">
+        <div className="card-header bg-light">
+          <h5 className="mb-0">Patient Information</h5>
         </div>
-      </div>
-      
-      <div className="card">
         <div className="card-body">
-          <form onSubmit={handleSubmit}>
-            {step === 1 && renderPatientInfo()}
-            {step === 2 && renderCFITData()}
-            {step === 3 && renderPersonalityData()}
-            {step === 4 && renderWorkplaceSkills()}
-            {step === 5 && renderPreview()}
-          </form>
+          {renderPatientInfoContent()}
         </div>
       </div>
-    </div>
+
+      {/* CFIT Section */}
+      <div className="card mb-4">
+        <div className="card-header bg-light">
+          <h5 className="mb-0">Culture Fair Intelligence Test (CFIT)</h5>
+        </div>
+        <div className="card-body">
+          {renderCFITContent()}
+        </div>
+      </div>
+
+      {/* 16PF Section */}
+      <div className="card mb-4">
+        <div className="card-header bg-light">
+          <h5 className="mb-0">16 Personality Factors (16PF)</h5>
+        </div>
+        <div className="card-body">
+          {renderPersonalityContent()}
+        </div>
+      </div>
+
+      {/* Workplace Skills Section */}
+      <div className="card mb-4">
+        <div className="card-header bg-light">
+          <h5 className="mb-0">Workplace Skills Survey (WSS)</h5>
+        </div>
+        <div className="card-body">
+          {renderWorkplaceSkillsContent()}
+        </div>
+      </div>
+
+      {/* Submit Section */}
+      <div className="text-end">
+        <button 
+          type="button" 
+          className="btn btn-secondary me-2"
+          onClick={() => onSuccess ? onSuccess() : null}
+        >
+          Cancel
+        </button>
+        <button 
+          type="submit" 
+          className="btn btn-primary"
+          disabled={loading}
+        >
+          {loading ? (
+            <>
+              <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+              {testId ? 'Updating...' : 'Saving...'}
+            </>
+          ) : (
+            <>
+              <FaSave className="me-2" /> {testId ? 'Update Test Results' : 'Save Test Results'}
+            </>
+          )}
+        </button>
+      </div>
+    </form>
   );
 };
 

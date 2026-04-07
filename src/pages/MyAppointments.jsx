@@ -9,8 +9,6 @@ const MyAppointments = ({ user }) => {
   const [loading, setLoading] = useState(true);
   const [appointments, setAppointments] = useState([]);
   const [personalInfo, setPersonalInfo] = useState(null);
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [filteredAppointments, setFilteredAppointments] = useState([]);
   const [selectedAppointment, setSelectedAppointment] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
@@ -36,10 +34,6 @@ const MyAppointments = ({ user }) => {
       fetchAppointments();
     }
   }, [user]);
-
-  useEffect(() => {
-    applyFilters();
-  }, [appointments, statusFilter]);
 
   const fetchAppointments = async () => {
     try {
@@ -99,35 +93,28 @@ const MyAppointments = ({ user }) => {
     }
   };
 
-  const applyFilters = () => {
-    let filtered = appointments;
-
-    if (statusFilter !== 'all') {
-      filtered = filtered.filter(apt => apt.status === statusFilter);
-    }
-
-    setFilteredAppointments(filtered);
-  };
-
   const canCancelAppointment = (appointment) => {
     const appointmentDate = new Date(appointment.appointment_date);
     const now = new Date();
     const twentyFourHoursFromNow = new Date(now.getTime() + (24 * 60 * 60 * 1000));
     
-    // Can cancel if:
-    // 1. Status is pending or approved
-    // 2. Appointment is at least 24 hours away
-    return (
-      (appointment.status === 'pending' || appointment.status === 'approved') &&
-      appointmentDate >= twentyFourHoursFromNow
-    );
+    // Patient can cancel appointments that are not yet finalized.
+    // The 24-hour window is presented as a policy warning (not a hard block).
+    const cancellableStatus = appointment.status === 'pending' || appointment.status === 'approved';
+    const meets24HourPolicy = appointmentDate >= twentyFourHoursFromNow;
+
+    return cancellableStatus && meets24HourPolicy;
   };
 
-  const getHoursUntilAppointment = (appointment) => {
+  const canPatientCancelStatus = (appointment) => {
+    return appointment?.status === 'pending' || appointment?.status === 'approved';
+  };
+
+  const isWithin24Hours = (appointment) => {
     const appointmentDate = new Date(appointment.appointment_date);
     const now = new Date();
-    const diffInHours = Math.round((appointmentDate - now) / (1000 * 60 * 60));
-    return diffInHours;
+    const twentyFourHoursFromNow = new Date(now.getTime() + (24 * 60 * 60 * 1000));
+    return appointmentDate < twentyFourHoursFromNow;
   };
 
   const openCancelModal = (appointment) => {
@@ -147,23 +134,31 @@ const MyAppointments = ({ user }) => {
       setCancelling(appointmentToCancel.id);
       setError(null);
 
-      // Double-check if cancellation is still allowed
-      if (!canCancelAppointment(appointmentToCancel)) {
-        setError('This appointment can no longer be cancelled. Appointments must be cancelled at least 24 hours in advance.');
+      // Double-check if cancellation is still allowed for the appointment status
+      if (!canPatientCancelStatus(appointmentToCancel)) {
+        setError('This appointment can no longer be cancelled.');
         closeCancelModal();
         return;
       }
 
-      const { error } = await supabase
+      const { data: updatedRows, error } = await supabase
         .from('appointments')
         .update({
           status: 'cancelled',
           updated_at: new Date().toISOString(),
           notes: `Cancelled by patient on ${new Date().toLocaleString()}`
         })
-        .eq('id', appointmentToCancel.id);
+        .eq('id', appointmentToCancel.id)
+        .select('*');
 
       if (error) throw error;
+      const updatedAppointment = Array.isArray(updatedRows) ? updatedRows[0] : null;
+      if (!updatedAppointment) {
+        // Most commonly caused by RLS preventing the UPDATE (0 rows affected).
+        throw new Error(
+          'Unable to cancel this appointment (no rows updated). This is usually caused by a Supabase RLS policy blocking patients from updating appointments.'
+        );
+      }
 
       // Log audit event for appointment cancellation
       await logAuditEvent({
@@ -178,11 +173,17 @@ const MyAppointments = ({ user }) => {
           queue_number: appointmentToCancel.queue_number,
           patient_id: appointmentToCancel.patient_id,
           cancelled_by: 'patient',
-          cancellation_reason: 'Patient requested cancellation'
+          cancellation_reason: 'Patient requested cancellation',
+          within_24_hours: isWithin24Hours(appointmentToCancel)
         }
       });
 
       setSuccess('Appointment cancelled successfully. You can book a new appointment anytime.');
+      // Optimistically update local state immediately (avoid stale "approved" UI)
+      setAppointments(prev =>
+        prev.map(a => (a.id === updatedAppointment.id ? { ...a, ...updatedAppointment } : a))
+      );
+      // Also refetch to ensure consistency with DB/RLS policies
       await fetchAppointments();
       closeCancelModal();
       setShowModal(false);
@@ -196,28 +197,6 @@ const MyAppointments = ({ user }) => {
     } finally {
       setCancelling(null);
     }
-  };
-
-  const getStatusBadge = (status) => {
-    const badges = {
-      pending: 'bg-warning text-dark',
-      approved: 'bg-success',
-      rejected: 'bg-danger',
-      completed: 'bg-info',
-      cancelled: 'bg-secondary'
-    };
-    return badges[status] || 'bg-secondary';
-  };
-
-  const getStatusIcon = (status) => {
-    const icons = {
-      pending: <FaClock className="me-1" />,
-      approved: <FaCheck className="me-1" />,
-      rejected: <FaTimes className="me-1" />,
-      completed: <FaCheck className="me-1" />,
-      cancelled: <FaTimes className="me-1" />
-    };
-    return icons[status] || null;
   };
 
   const openModal = (appointment) => {
@@ -280,50 +259,6 @@ const MyAppointments = ({ user }) => {
         </div>
       )}
 
-      {/* Statistics Cards */}
-      <div className="row mb-4">
-        <div className="col-md-3">
-          <div className="card text-center">
-            <div className="card-body">
-              <h4 className="card-title text-warning">
-                {appointments.filter(apt => apt.status === 'pending').length}
-              </h4>
-              <p className="card-text">Pending</p>
-            </div>
-          </div>
-        </div>
-        <div className="col-md-3">
-          <div className="card text-center">
-            <div className="card-body">
-              <h4 className="card-title text-success">
-                {appointments.filter(apt => apt.status === 'approved').length}
-              </h4>
-              <p className="card-text">Approved</p>
-            </div>
-          </div>
-        </div>
-        <div className="col-md-3">
-          <div className="card text-center">
-            <div className="card-body">
-              <h4 className="card-title text-info">
-                {appointments.filter(apt => apt.status === 'completed').length}
-              </h4>
-              <p className="card-text">Completed</p>
-            </div>
-          </div>
-        </div>
-        <div className="col-md-3">
-          <div className="card text-center">
-            <div className="card-body">
-              <h4 className="card-title text-muted">
-                {appointments.length}
-              </h4>
-              <p className="card-text">Total</p>
-            </div>
-          </div>
-        </div>
-      </div>
-
       {/* Cancellation Policy Info */}
       <div className="alert alert-info mb-4">
         <h6 className="alert-heading">
@@ -331,48 +266,20 @@ const MyAppointments = ({ user }) => {
           Cancellation Policy
         </h6>
         <p className="mb-0">
-          You can cancel your appointments up to 24 hours before the scheduled date. 
+          You can cancel your appointments anytime before the scheduled date (24 hours notice is preferred). 
           Cancelled appointments will free up the slot for other patients to book.
         </p>
-      </div>
-
-      {/* Filter */}
-      <div className="card mb-4">
-        <div className="card-body">
-          <div className="row">
-            <div className="col-md-4">
-              <label className="form-label">Filter by Status</label>
-              <select
-                className="form-select"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-              >
-                <option value="all">All Statuses</option>
-                <option value="pending">Pending</option>
-                <option value="approved">Approved</option>
-                <option value="rejected">Rejected</option>
-                <option value="completed">Completed</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-            </div>
-            <div className="col-md-8 d-flex align-items-end">
-              <small className="text-muted">
-                Showing {filteredAppointments.length} of {appointments.length} appointments
-              </small>
-            </div>
-          </div>
-        </div>
       </div>
 
       {/* Appointments List */}
       <div className="card">
         <div className="card-header">
           <h5 className="mb-0">
-            Appointments ({filteredAppointments.length})
+            Appointments ({appointments.length})
           </h5>
         </div>
         <div className="card-body p-0">
-          {filteredAppointments.length > 0 ? (
+          {appointments.length > 0 ? (
             <div className="table-responsive">
               <table className="table table-hover mb-0">
                 <thead className="table-light">
@@ -380,15 +287,13 @@ const MyAppointments = ({ user }) => {
                     <th>Service</th>
                     <th>Date</th>
                     <th>Queue #</th>
-                    <th>Status</th>
-                    <th>Time Until</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredAppointments.map(appointment => {
-                    const hoursUntil = getHoursUntilAppointment(appointment);
-                    const canCancel = canCancelAppointment(appointment);
+                  {appointments.map(appointment => {
+                    const canCancel = canPatientCancelStatus(appointment);
+                    const show24hWarning = canCancel && isWithin24Hours(appointment);
                     
                     return (
                       <tr key={appointment.id}>
@@ -407,19 +312,6 @@ const MyAppointments = ({ user }) => {
                           </span>
                         </td>
                         <td>
-                          <span className={`badge ${getStatusBadge(appointment.status)}`}>
-                            {getStatusIcon(appointment.status)}
-                            {appointment.status.charAt(0).toUpperCase() + appointment.status.slice(1)}
-                          </span>
-                        </td>
-                        <td>
-                          {appointment.status !== 'completed' && appointment.status !== 'cancelled' && (
-                            <small className={`text-${hoursUntil < 24 ? 'danger' : hoursUntil < 72 ? 'warning' : 'muted'}`}>
-                              {hoursUntil > 0 ? `${hoursUntil}h` : 'Past due'}
-                            </small>
-                          )}
-                        </td>
-                        <td>
                           <div className="btn-group" role="group">
                             <button
                               className="btn btn-outline-primary btn-sm"
@@ -433,22 +325,13 @@ const MyAppointments = ({ user }) => {
                                 className="btn btn-outline-danger btn-sm"
                                 onClick={() => openCancelModal(appointment)}
                                 disabled={cancelling === appointment.id}
-                                title="Cancel Appointment"
+                                title={show24hWarning ? "Cancel Appointment (within 24 hours)" : "Cancel Appointment"}
                               >
                                 {cancelling === appointment.id ? (
                                   <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
                                 ) : (
                                   <FaTimes />
                                 )}
-                              </button>
-                            )}
-                            {!canCancel && (appointment.status === 'pending' || appointment.status === 'approved') && (
-                              <button
-                                className="btn btn-outline-secondary btn-sm"
-                                disabled
-                                title="Cannot cancel - less than 24 hours remaining"
-                              >
-                                <FaTimes />
                               </button>
                             )}
                           </div>
@@ -464,16 +347,12 @@ const MyAppointments = ({ user }) => {
               <FaCalendarAlt className="text-muted mb-3" size={48} />
               <h5 className="text-muted">No appointments found</h5>
               <p className="text-muted">
-                {statusFilter !== 'all' 
-                  ? 'Try changing the filter to see more appointments.'
-                  : 'Book your first appointment to get started with our services.'}
+                Book your first appointment to get started with our services.
               </p>
-              {statusFilter === 'all' && (
-                <Link to="/book-appointment" className="btn btn-primary">
-                  <FaPlus className="me-2" />
-                  Book Your First Appointment
-                </Link>
-              )}
+              <Link to="/book-appointment" className="btn btn-primary">
+                <FaPlus className="me-2" />
+                Book Your First Appointment
+              </Link>
             </div>
           )}
         </div>
@@ -505,42 +384,6 @@ const MyAppointments = ({ user }) => {
                         <tr>
                           <td><strong>Queue Number:</strong></td>
                           <td>#{selectedAppointment.queue_number}</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="col-md-6">
-                    <h6 className="text-info">Status & Timing</h6>
-                    <table className="table table-sm">
-                      <tbody>
-                        <tr>
-                          <td><strong>Status:</strong></td>
-                          <td>
-                            <span className={`badge ${getStatusBadge(selectedAppointment.status)}`}>
-                              {getStatusIcon(selectedAppointment.status)}
-                              {selectedAppointment.status.charAt(0).toUpperCase() + selectedAppointment.status.slice(1)}
-                            </span>
-                          </td>
-                        </tr>
-                        <tr>
-                          <td><strong>Time Until:</strong></td>
-                          <td>
-                            {selectedAppointment.status !== 'completed' && selectedAppointment.status !== 'cancelled' && (
-                              <span className={`text-${getHoursUntilAppointment(selectedAppointment) < 24 ? 'danger' : 'muted'}`}>
-                                {getHoursUntilAppointment(selectedAppointment) > 0 
-                                  ? `${getHoursUntilAppointment(selectedAppointment)} hours`
-                                  : 'Past due'}
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                        <tr>
-                          <td><strong>Can Cancel:</strong></td>
-                          <td>
-                            <span className={`badge ${canCancelAppointment(selectedAppointment) ? 'bg-success' : 'bg-secondary'}`}>
-                              {canCancelAppointment(selectedAppointment) ? 'Yes' : 'No'}
-                            </span>
-                          </td>
                         </tr>
                       </tbody>
                     </table>
@@ -603,7 +446,7 @@ const MyAppointments = ({ user }) => {
                 )}
               </div>
               <div className="modal-footer">
-                {canCancelAppointment(selectedAppointment) && (
+                {canPatientCancelStatus(selectedAppointment) && (
                   <button
                     type="button"
                     className="btn btn-danger"
@@ -648,7 +491,6 @@ const MyAppointments = ({ user }) => {
                     <li><strong>Service:</strong> {appointmentTypes.find(type => type.value === appointmentToCancel.appointment_type)?.label}</li>
                     <li><strong>Date:</strong> {new Date(appointmentToCancel.appointment_date).toLocaleDateString()}</li>
                     <li><strong>Queue:</strong> #{appointmentToCancel.queue_number}</li>
-                    <li><strong>Status:</strong> {appointmentToCancel.status}</li>
                   </ul>
                 </div>
 
@@ -662,7 +504,7 @@ const MyAppointments = ({ user }) => {
                   </ul>
                 </div>
 
-                {!canCancelAppointment(appointmentToCancel) && (
+                {isWithin24Hours(appointmentToCancel) && canPatientCancelStatus(appointmentToCancel) && (
                   <div className="alert alert-danger">
                     <strong>Warning:</strong> This appointment is within 24 hours and normally cannot be cancelled. 
                     However, you can still proceed if there are exceptional circumstances.
@@ -703,6 +545,130 @@ const MyAppointments = ({ user }) => {
       )}
 
       {(showModal || showCancelModal) && <div className="modal-backdrop fade show"></div>}
+      
+      <style jsx>{`
+        /* My Appointments - #bd7880 palette */
+        .my-appointments-container h2 {
+          color: #bd7880;
+          font-weight: 700;
+        }
+        
+        .btn-primary {
+          background: linear-gradient(135deg, #c98a90 0%, #bd7880 100%);
+          border: none;
+          color: white;
+          font-weight: 600;
+          transition: all 0.3s ease;
+        }
+        
+        .btn-primary:hover {
+          background: linear-gradient(135deg, #bd7880 0%, #a86b71 100%);
+          transform: translateY(-1px);
+          box-shadow: 0 4px 12px rgba(189, 120, 128, 0.45);
+          color: white;
+        }
+        
+        .btn-primary:active {
+          background: linear-gradient(135deg, #bd7880 0%, #a86b71 100%);
+          transform: translateY(0);
+        }
+        
+        .btn-primary:focus {
+          box-shadow: 0 0 0 0.2rem rgba(189, 120, 128, 0.35);
+        }
+        
+        .btn-outline-primary {
+          border-color: #bd7880;
+          color: #bd7880;
+        }
+        
+        .btn-outline-primary:hover {
+          background: linear-gradient(135deg, #c98a90 0%, #bd7880 100%);
+          border-color: #bd7880;
+          color: white;
+        }
+        
+        .text-primary {
+          color: #bd7880 !important;
+        }
+        
+        .spinner-border.text-primary {
+          color: #bd7880 !important;
+        }
+        
+        /* Card header styling - #bd7880 */
+        .card-header {
+          background: linear-gradient(135deg, #d49a9f 0%, #bd7880 100%);
+          color: white;
+          border-bottom: none;
+        }
+        
+        .card-header h5,
+        .card-header h4 {
+          color: white;
+        }
+        
+        /* Statistics cards - #bd7880 accent */
+        .card.text-center {
+          border: 1px solid rgba(189, 120, 128, 0.25);
+          transition: all 0.3s ease;
+        }
+        
+        .card.text-center:hover {
+          box-shadow: 0 4px 12px rgba(189, 120, 128, 0.2);
+          transform: translateY(-2px);
+        }
+        
+        .text-warning {
+          color: #a86b71 !important;
+        }
+        
+        .text-success {
+          color: #48bb78 !important;
+        }
+        
+        .text-info {
+          color: #5c8a8e !important;
+        }
+        
+        /* Alert info styling - #bd7880 */
+        .alert-info {
+          background: linear-gradient(135deg, #f5e8e9 0%, #f0e2e4 100%);
+          border-color: #bd7880;
+          color: #5c3d42;
+        }
+        
+        .alert-info h6,
+        .alert-info .alert-heading {
+          color: #5c3d42;
+        }
+        
+        /* Modal header - #bd7880 */
+        .modal-header {
+          background: linear-gradient(135deg, #d49a9f 0%, #bd7880 100%);
+          color: white;
+          border-bottom: 1px solid rgba(189, 120, 128, 0.3);
+        }
+        
+        .modal-title {
+          color: white;
+        }
+        
+        .modal-header .btn-close {
+          filter: brightness(0) invert(1);
+        }
+        
+        /* Form control focus - #bd7880 */
+        .form-select:focus {
+          border-color: #bd7880;
+          box-shadow: 0 0 0 0.2rem rgba(189, 120, 128, 0.25);
+        }
+        
+        /* Table header accent */
+        .table-light {
+          background: linear-gradient(135deg, #f5e8e9 0%, #f0e2e4 100%) !important;
+        }
+      `}</style>
     </div>
   );
 };

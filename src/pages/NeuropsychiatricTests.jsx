@@ -1,10 +1,14 @@
 // pages/NeuropsychiatricTests.jsx - Updated to Handle Enhanced Mental Status Exam
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabaseClient';
-import { FaPlus, FaEye, FaEdit, FaTrash, FaSearch, FaPrint } from 'react-icons/fa';
+import { jsPDF } from 'jspdf';
+import html2canvas from 'html2canvas';
+import { FaPlus, FaEye, FaEdit, FaTrash, FaSearch, FaPrint, FaFilePdf } from 'react-icons/fa';
 import NeuropsychiatricTestForm from '../components/NeuropsychiatricTestForm';
 import { useNotification } from '../contexts/NotificationContext';
 import { logAuditEvent, AUDIT_ACTIONS, RESOURCE_TYPES } from '../utils/auditLogger';
+import '../styles/NeuropsychiatricReport.css';
+import msGorospeLogo from '../assets/logo.png';
 
 const NeuropsychiatricTests = ({ user, userRole }) => {
   const { showSuccess, showError } = useNotification();
@@ -39,28 +43,85 @@ const NeuropsychiatricTests = ({ user, userRole }) => {
   const fetchPatients = async () => {
     try {
       setLoadingPatients(true);
-      // Fetch all patients
+      console.log('Fetching patients for Neuropsychiatric Tests...');
+      
+      // First, get all user IDs that are patients
+      const { data: patientUserIds, error: roleError } = await supabase
+        .from('user_roles')
+        .select('user_id')
+        .eq('role', 'patient');
+        
+      if (roleError) {
+        console.error('Error fetching patient user IDs:', roleError);
+        throw roleError;
+      }
+      
+      console.log('Patient user IDs:', patientUserIds);
+      
+      if (!patientUserIds || patientUserIds.length === 0) {
+        console.log('No patients found in user_roles table');
+        console.log('DEBUG: Fetching all personal_info records to see what exists...');
+        
+        // Debug: Show all personal_info records
+        const { data: allPersonalInfo, error: debugError } = await supabase
+          .from('personal_info')
+          .select('id, name, age, sex, user_id')
+          .order('name');
+          
+        console.log('DEBUG: All personal_info records:', allPersonalInfo);
+        
+        // Debug: Show all user_roles records
+        const { data: allRoles, error: rolesError } = await supabase
+          .from('user_roles')
+          .select('user_id, role');
+          
+        console.log('DEBUG: All user_roles records:', allRoles);
+        
+        setPatients([]);
+        setAvailablePatients([]);
+        setLoadingPatients(false);
+        return;
+      }
+      
+      // Extract user IDs
+      const userIds = patientUserIds.map(role => role.user_id);
+      
+      // Now fetch personal_info for those user IDs
       const { data: allPatients, error: patientError } = await supabase
         .from('personal_info')
         .select('*')
+        .in('user_id', userIds)
         .order('name');
-      if (patientError) throw patientError;
+        
+      console.log('All patients from personal_info:', allPatients);
+
+      if (patientError) {
+        console.error('Error fetching patient personal info:', patientError);
+        throw patientError;
+      }
       setPatients(allPatients || []);
 
-      // Fetch all neuropsychiatric tests
-      const { data: tests, error: testError } = await supabase
-        .from('neuropsychiatric_tests')
-        .select('patient_id');
-      if (testError) throw testError;
+      // Fetch appointments for neuropsychiatric test – only show patients who booked/appointed this service
+      const { data: appointments, error: appointmentError } = await supabase
+        .from('appointments')
+        .select('patient_id')
+        .eq('appointment_type', 'neuropsychiatric_test');
 
-      // Get patient IDs that already have a test
-      const testedPatientIds = new Set((tests || []).map(t => t.patient_id));
+      if (appointmentError) {
+        console.error('Error fetching neuropsychiatric test appointments:', appointmentError);
+        setAvailablePatients(allPatients || []);
+        return;
+      }
 
-      // Filter patients who do NOT have a test
-      const filtered = (allPatients || []).filter(
-        p => !testedPatientIds.has(p.id)
+      // Unique patient IDs who have a neuropsychiatric test appointment (booked or scheduled)
+      const appointedPatientIds = new Set(
+        (appointments || []).map(a => a.patient_id).filter(Boolean)
       );
 
+      // Only show patients who have an appointment for neuropsychiatric test
+      const filtered = (allPatients || []).filter(p => appointedPatientIds.has(p.id));
+
+      console.log('Available patients (with neuropsychiatric test appointment):', filtered);
       setAvailablePatients(filtered);
     } catch (error) {
       console.error('Error fetching patients:', error);
@@ -202,6 +263,122 @@ const NeuropsychiatricTests = ({ user, userRole }) => {
     window.print();
   };
 
+  const handleExportPdf = async () => {
+    const reportElement = document.getElementById('neuropsychiatric-report');
+    
+    if (!reportElement) {
+      alert('Report element not found.');
+      return;
+    }
+
+    try {
+      reportElement.classList.add('pdf-mode');
+
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      const pageElements = reportElement.querySelectorAll('.np-page');
+
+      if (!pageElements || pageElements.length === 0) {
+        alert('No pages found in report.');
+        return;
+      }
+
+      const pdf = new jsPDF('p', 'mm', 'a4');
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = pdf.internal.pageSize.getHeight();
+
+      for (let i = 0; i < pageElements.length; i++) {
+        const page = pageElements[i];
+
+        const canvas = await html2canvas(page, {
+          scale: 2,
+          useCORS: true,
+          logging: false
+        });
+
+        const imgData = canvas.toDataURL('image/jpeg', 1.0);
+
+        const ratio = Math.min(
+          pdfWidth / canvas.width,
+          pdfHeight / canvas.height
+        );
+
+        const imgWidth = canvas.width * ratio;
+        const imgHeight = canvas.height * ratio;
+        const x = (pdfWidth - imgWidth) / 2;
+        const y = 0;
+
+        if (i > 0) {
+          pdf.addPage();
+        }
+
+        pdf.addImage(
+          imgData,
+          'JPEG',
+          x,
+          y,
+          imgWidth,
+          imgHeight,
+          undefined,
+          'FAST'
+        );
+      }
+
+      const patientName = selectedTest?.patient?.name
+        ? selectedTest.patient.name.replace(/\s+/g, '_')
+        : 'patient';
+      const fileName = `neuropsychiatric_report_${patientName}.pdf`;
+
+      pdf.save(fileName);
+    } catch (error) {
+      console.error('Error generating Neuropsychiatric PDF:', error);
+      alert('Failed to generate PDF: ' + error.message);
+    } finally {
+      if (reportElement) {
+        reportElement.classList.remove('pdf-mode');
+      }
+    }
+  };
+
+  const getPronouns = (gender) => {
+    if (!gender) return { subject: 'they', object: 'them', possessive: 'their' };
+    const normalized = gender.toLowerCase();
+    if (normalized === 'male' || normalized === 'boy') return { subject: 'he', object: 'him', possessive: 'his' };
+    if (normalized === 'female' || normalized === 'girl') return { subject: 'she', object: 'her', possessive: 'her' };
+    return { subject: 'they', object: 'them', possessive: 'their' };
+  };
+
+  const upper = (v) => (v ? String(v).toUpperCase() : 'N/A');
+
+  const formatDateLongUpper = (dateValue) => {
+    if (!dateValue) return 'N/A';
+    const d = new Date(dateValue);
+    if (Number.isNaN(d.getTime())) return 'N/A';
+    return d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: '2-digit' }).toUpperCase();
+  };
+
+  const formatMedicalHistoryPersonal = (medicalHistory) => {
+    if (!medicalHistory || typeof medicalHistory !== 'object') return 'None';
+    const labels = {
+      diabetes: 'Diabetes',
+      hypertension: 'Hypertension',
+      heart_disease: 'Heart Disease',
+      stroke: 'Stroke',
+      seizure: 'Seizure',
+      head_injury: 'Head Injury',
+      cancer: 'Cancer',
+      thyroid_disorder: 'Thyroid Disorder',
+      respiratory_disease: 'Respiratory Disease',
+      other: 'Other'
+    };
+
+    const present = Object.entries(medicalHistory)
+      .filter(([, v]) => v === 'yes')
+      .map(([k]) => labels[k] || k);
+
+    return present.length ? present.join(', ') : 'None';
+  };
+
   // Helper function to calculate total MMSE score from mental_status_exam
   const calculateMMSETotal = (mentalStatusExam) => {
     if (!mentalStatusExam) return 0;
@@ -272,7 +449,14 @@ const NeuropsychiatricTests = ({ user, userRole }) => {
                     {filteredTests.length > 0 ? (
                       filteredTests.map((test) => (
                         <tr key={test.id}>
-                          <td>{test.patient_name}</td>
+                          <td>
+                            <div>
+                              <div>{test.patient_name}</div>
+                              {test.patient?.reference_number && (
+                                <div className="text-muted small">Ref: {test.patient.reference_number}</div>
+                              )}
+                            </div>
+                          </td>
                           <td>{test.patient?.age || 'N/A'}</td>
                           <td>{test.patient?.sex || 'N/A'}</td>
                           <td>{test.patient?.purpose_of_examination || 'N/A'}</td>
@@ -280,7 +464,24 @@ const NeuropsychiatricTests = ({ user, userRole }) => {
                           <td>
                             <div className="d-flex">
                               <button 
-                                className="btn btn-sm btn-outline-primary me-2" 
+                                className="btn btn-sm me-2" 
+                                style={{
+                                  background: '#bd7880',
+                                  border: 'none',
+                                  color: 'white',
+                                  borderRadius: '10px',
+                                  padding: '8px 16px',
+                                  fontWeight: '500',
+                                  transition: 'all 0.3s ease'
+                                }}
+                                onMouseEnter={(e) => {
+                                  e.target.style.transform = 'translateY(-2px)';
+                                  e.target.style.boxShadow = '0 6px 20px rgba(189, 120, 128, 0.4)';
+                                }}
+                                onMouseLeave={(e) => {
+                                  e.target.style.transform = 'translateY(0px)';
+                                  e.target.style.boxShadow = '0 2px 10px rgba(0, 0, 0, 0.1)';
+                                }}
                                 onClick={() => handleViewChange('view', test)}
                                 title="View"
                               >
@@ -290,14 +491,52 @@ const NeuropsychiatricTests = ({ user, userRole }) => {
                               {(userRole === 'psychometrician' || userRole === 'psychologist' || userRole === 'admin') && (
                                 <>
                                   <button 
-                                    className="btn btn-sm btn-outline-warning me-2" 
+                                    className="btn btn-sm me-2" 
+                                    style={{
+                                      background: '#bd7880',
+                                      border: 'none',
+                                      color: 'white',
+                                      borderRadius: '10px',
+                                      padding: '8px 16px',
+                                      fontWeight: '500',
+                                      transition: 'all 0.3s ease'
+                                    }}
+                                    onMouseEnter={(e) => {
+                                      e.target.style.transform = 'translateY(-2px)';
+                                      e.target.style.boxShadow = '0 6px 20px rgba(189, 120, 128, 0.4)';
+                                      e.target.style.background = '#c98a92';
+                                    }}
+                                    onMouseLeave={(e) => {
+                                      e.target.style.transform = 'translateY(0px)';
+                                      e.target.style.boxShadow = '0 2px 10px rgba(0, 0, 0, 0.1)';
+                                      e.target.style.background = '#bd7880';
+                                    }}
                                     onClick={() => handleEdit(test)}
                                     title="Edit"
                                   >
                                     <FaEdit />
                                   </button>
                                   <button 
-                                    className="btn btn-sm btn-outline-danger" 
+                                    className="btn btn-sm" 
+                                    style={{
+                                      background: '#bd7880',
+                                      border: 'none',
+                                      color: 'white',
+                                      borderRadius: '10px',
+                                      padding: '8px 16px',
+                                      fontWeight: '500',
+                                      transition: 'all 0.3s ease'
+                                    }}
+                                    onMouseEnter={(e) => {
+                                      e.target.style.transform = 'translateY(-2px)';
+                                      e.target.style.boxShadow = '0 6px 20px rgba(189, 120, 128, 0.4)';
+                                      e.target.style.background = '#c98a92';
+                                    }}
+                                    onMouseLeave={(e) => {
+                                      e.target.style.transform = 'translateY(0px)';
+                                      e.target.style.boxShadow = '0 2px 10px rgba(0, 0, 0, 0.1)';
+                                      e.target.style.background = '#bd7880';
+                                    }}
                                     onClick={() => handleDelete(test.id)}
                                     title="Delete"
                                   >
@@ -399,7 +638,7 @@ const NeuropsychiatricTests = ({ user, userRole }) => {
       
       {view === 'view' && selectedTest && (
         <div className="card">
-          <div className="card-header d-flex justify-content-between align-items-center">
+          <div className="card-header d-flex justify-content-between align-items-center no-print">
             <h5 className="mb-0">
               Neuropsychiatric Test Results
             </h5>
@@ -419,404 +658,213 @@ const NeuropsychiatricTests = ({ user, userRole }) => {
                 </button>
               )}
               <button
-                className="btn btn-sm btn-primary"
+                className="btn btn-sm btn-outline-primary me-2"
                 onClick={handlePrintReport}
               >
                 <FaPrint /> Print Report
               </button>
+              <button
+                className="btn btn-sm btn-primary"
+                onClick={handleExportPdf}
+              >
+                <FaFilePdf /> Export PDF
+              </button>
             </div>
           </div>
-          <div className="card-body">
-            {/* Patient Information */}
-            <div className="card mb-4">
-              <div className="card-header bg-light">
-                <h6 className="mb-0">Personal Information</h6>
-              </div>
-              <div className="card-body">
-                <table className="table table-bordered">
-                  <tbody>
-                    <tr>
-                      <td><strong>NAME:</strong> {selectedTest.patient?.name}</td>
-                      <td><strong>AGE:</strong> {selectedTest.patient?.age}</td>
-                      <td><strong>SEX:</strong> {selectedTest.patient?.sex}</td>
-                      <td><strong>CIVIL STATUS:</strong> {selectedTest.patient?.civil_status}</td>
-                    </tr>
-                    <tr>
-                      <td colSpan="2"><strong>DATE OF BIRTH:</strong> {selectedTest.patient?.date_of_birth ? new Date(selectedTest.patient.date_of_birth).toLocaleDateString() : 'N/A'}</td>
-                      <td colSpan="2"><strong>PLACE OF BIRTH:</strong> {selectedTest.patient?.place_of_birth}</td>
-                    </tr>
-                    <tr>
-                      <td><strong>NATIONALITY:</strong> {selectedTest.patient?.nationality}</td>
-                      <td><strong>RELIGION:</strong> {selectedTest.patient?.religion}</td>
-                      <td colSpan="2"><strong>OCCUPATION:</strong> {selectedTest.patient?.occupation}</td>
-                    </tr>
-                    <tr>
-                      <td colSpan="4"><strong>ADDRESS:</strong> {selectedTest.patient?.address}</td>
-                    </tr>
-                    <tr>
-                      <td colSpan="4"><strong>EDUCATIONAL ATTAINMENT:</strong> {selectedTest.patient?.educational_attainment}</td>
-                    </tr>
-                    <tr>
-                      <td colSpan="4"><strong>PURPOSE OF EXAMINATION:</strong> {selectedTest.patient?.purpose_of_examination}</td>
-                    </tr>
-                    <tr>
-                      <td colSpan="4"><strong>DATE OF EXAMINATION:</strong> {selectedTest.patient?.date_of_examination ? new Date(selectedTest.patient.date_of_examination).toLocaleDateString() : 'N/A'}</td>
-                    </tr>
-                    <tr>
-                      <td colSpan="4"><strong>AGENCY/AFFILIATION:</strong> {selectedTest.patient?.agency_affiliation}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+          <div className="card-body np-report-host">
+            <div className="no-print mb-3">
+              <small className="text-muted">
+                Tip: Use your browser print dialog and set paper size to <strong>A4</strong>.
+              </small>
             </div>
-            
-            {/* Brief Personal History */}
-            {selectedTest.brief_personal_history && (
-              <div className="card mb-4">
-                <div className="card-header bg-light">
-                  <h6 className="mb-0">Brief Personal History</h6>
-                </div>
-                <div className="card-body">
-                  <p className="mb-0" style={{ whiteSpace: 'pre-line' }}>
-                    {selectedTest.brief_personal_history}
-                  </p>
-                </div>
-              </div>
-            )}
-            
-            {/* Observations */}
-            {selectedTest.observations && (
-              <div className="card mb-4">
-                <div className="card-header bg-light">
-                  <h6 className="mb-0">Observations</h6>
-                </div>
-                <div className="card-body">
-                  <div className="table-responsive">
-                    <table className="table table-bordered">
-                      <tbody>
-                        <tr>
-                          <td width="30%"><strong>APPEARANCE</strong></td>
-                          <td>{selectedTest.observations.appearance || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>SPEECH</strong></td>
-                          <td>{selectedTest.observations.speech || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>EYE CONTACT</strong></td>
-                          <td>{selectedTest.observations.eye_contact || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>MOTOR ACTIVITY</strong></td>
-                          <td>{selectedTest.observations.motor_activity || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>AFFECT</strong></td>
-                          <td>{selectedTest.observations.affect || 'Not assessed'}</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            )}
-            
-            {/* Enhanced Mental Status Examination Display */}
-            {selectedTest.mental_status_exam && (
-              <div className="card mb-4">
-                <div className="card-header bg-light">
-                  <h6 className="mb-0">Mental Status Examination</h6>
-                </div>
-                <div className="card-body">
-                  <div className="table-responsive">
-                    <table className="table table-bordered">
-                      <thead>
-                        <tr>
-                          <th width="20%">Area</th>
-                          <th width="15%">Score</th>
-                          <th width="15%">Status</th>
-                          <th width="50%">Description</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr>
-                          <td><strong>ORIENTATION</strong></td>
-                          <td>
-                            {selectedTest.mental_status_exam.orientation_score || '0'}/
-                            {selectedTest.mental_status_exam.orientation_total || '10'}
-                          </td>
-                          <td>-</td>
-                          <td>{selectedTest.mental_status_exam.orientation_description || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>REGISTRATION</strong></td>
-                          <td>
-                            {selectedTest.mental_status_exam.registration_score || '0'}/
-                            {selectedTest.mental_status_exam.registration_total || '3'}
-                          </td>
-                          <td>-</td>
-                          <td>{selectedTest.mental_status_exam.registration_description || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>ATTENTION AND CALCULATION</strong></td>
-                          <td>
-                            {selectedTest.mental_status_exam.attention_calculation_score || '0'}/
-                            {selectedTest.mental_status_exam.attention_calculation_total || '5'}
-                          </td>
-                          <td>-</td>
-                          <td>{selectedTest.mental_status_exam.attention_calculation_description || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>RECALL</strong></td>
-                          <td>
-                            {selectedTest.mental_status_exam.recall_score || '0'}/
-                            {selectedTest.mental_status_exam.recall_total || '3'}
-                          </td>
-                          <td>-</td>
-                          <td>{selectedTest.mental_status_exam.recall_description || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>LANGUAGE</strong></td>
-                          <td>
-                            {selectedTest.mental_status_exam.language_score || '0'}/
-                            {selectedTest.mental_status_exam.language_total || '9'}
-                          </td>
-                          <td>-</td>
-                          <td>{selectedTest.mental_status_exam.language_description || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>COPYING</strong></td>
-                          <td>
-                            {selectedTest.mental_status_exam.copying_score || '0'}/
-                            {selectedTest.mental_status_exam.copying_total || '1'}
-                          </td>
-                          <td>-</td>
-                          <td>{selectedTest.mental_status_exam.copying_description || 'Not assessed'}</td>
-                        </tr>
-                        <tr>
-                          <td><strong>MEMORY</strong></td>
-                          <td>-</td>
-                          <td>
-                            <span className={`badge ${
-                              selectedTest.mental_status_exam.memory_was === 'was' 
-                                ? 'bg-success' 
-                                : 'bg-warning'
-                            }`}>
-                              {selectedTest.mental_status_exam.memory_was || 'Not assessed'}
-                            </span>
-                          </td>
-                          <td>Memory {selectedTest.mental_status_exam.memory_was || 'not'} assessed appropriately</td>
-                        </tr>
-                        <tr>
-                          <td><strong>CONCENTRATION</strong></td>
-                          <td>-</td>
-                          <td>
-                            <span className={`badge ${
-                              selectedTest.mental_status_exam.concentration_was === 'was' 
-                                ? 'bg-success' 
-                                : 'bg-warning'
-                            }`}>
-                              {selectedTest.mental_status_exam.concentration_was || 'Not assessed'}
-                            </span>
-                          </td>
-                          <td>Concentration {selectedTest.mental_status_exam.concentration_was || 'not'} adequate</td>
-                        </tr>
-                        <tr>
-                          <td><strong>ABSTRACT THINKING</strong></td>
-                          <td>-</td>
-                          <td>
-                            <span className={`badge ${
-                              selectedTest.mental_status_exam.abstract_thinking_was === 'was' 
-                                ? 'bg-success' 
-                                : 'bg-warning'
-                            }`}>
-                              {selectedTest.mental_status_exam.abstract_thinking_was || 'Not assessed'}
-                            </span>
-                          </td>
-                          <td>Abstract thinking {selectedTest.mental_status_exam.abstract_thinking_was || 'not'} demonstrated</td>
-                        </tr>
-                        <tr>
-                          <td><strong>THOUGHT PROCESS</strong></td>
-                          <td>-</td>
-                          <td>
-                            <span className={`badge ${
-                              selectedTest.mental_status_exam.thought_process_was === 'was' 
-                                ? 'bg-success' 
-                                : 'bg-warning'
-                            }`}>
-                              {selectedTest.mental_status_exam.thought_process_was || 'Not assessed'}
-                            </span>
-                          </td>
-                          <td>Thought process {selectedTest.mental_status_exam.thought_process_was || 'not'} organized</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                  
-                  <div className="alert alert-info mt-3">
-                    <strong>Total MMSE Score: </strong>
-                    {calculateMMSETotal(selectedTest.mental_status_exam)}/31
-                    <div>
-                      <small>
-                        Interpretation: 
-                        {(() => {
-                          const total = calculateMMSETotal(selectedTest.mental_status_exam);
-                          if (total >= 24) return " Normal cognitive function (24-31)";
-                          if (total >= 19) return " Mild cognitive impairment (19-23)";
-                          if (total >= 10) return " Moderate cognitive impairment (10-18)";
-                          return " Severe cognitive impairment (0-9)";
-                        })()}
-                      </small>
+
+            <div id="neuropsychiatric-report" className="np-report">
+              {(() => {
+                const p = selectedTest.patient || {};
+                const obs = selectedTest.observations || {};
+                const mse = selectedTest.mental_status_exam || {};
+                const pronouns = getPronouns(p.sex);
+
+                const mseOrientation = `The client answered ${mse.orientation_score || '0'}/10 questions about time and place.`;
+                const mseRegistration = `The client repeated ${mse.registration_score || '0'}/3 words correctly.`;
+                const mseAttention = mse.attention_calculation_score === '1'
+                  ? `The client was able to focus during the examination. ${pronouns.subject.toUpperCase().charAt(0) + pronouns.subject.slice(1)} was able to subtract seven from one hundred five times correctly.`
+                  : `The client had difficulty focusing during the examination and performing calculations.`;
+                const mseRecall = `The client recalled ${mse.recall_score || '0'}/3 words mentioned by the examiner.`;
+                const mseLanguage = mse.language_score === '1'
+                  ? 'The client has good verbal and written communication skills. The client was able to name objects and their functions.'
+                  : 'The client showed difficulty in verbal and/or written communication.';
+                const mseCopying = mse.copying_score === '1'
+                  ? 'The client was able to copy the image presented correctly.'
+                  : 'The client was not able to copy the image presented correctly.';
+
+                return (
+                  <>
+                    {/* PAGE 1 */}
+                    <div className="np-page page-break">
+                      <div className="np-header">
+                        <img className="np-logo" src={msGorospeLogo} alt="MS Gorospe logo" />
+                        <div className="np-header-center">
+                          <p className="np-center-title">MS GOROSPE</p>
+                          <p className="np-center-subtitle">Psychological Assessment Center</p>
+                          <p className="np-center-subtitle">"Your Partner in Building Your Human Capital"</p>
+                          <p className="np-center-small">2nd Floor Bantay Arcade, Barangay VI, Roxas Dike, Bantay, Ilocos Sur</p>
+                          <p className="np-center-small">Contact No: (077-674-0984) Email: msgorospepac@gmail.com</p>
+                        </div>
+                        <div className="np-confidential">STRICTLY<br />CONFIDENTIAL</div>
+                      </div>
+
+                      <hr className="np-hr" />
+
+                      <div className="np-title">NEURO PSYCHIATRIC SCREENING REPORT</div>
+
+                      <div className="np-section">
+                        <p className="np-section-label">Personal Information</p>
+                        <table className="np-table">
+                          <tbody>
+                            <tr>
+                              <td><strong>NAME:</strong> {upper(p.name)}</td>
+                              <td><strong>AGE:</strong> {p.age ?? 'N/A'}</td>
+                              <td><strong>SEX:</strong> {upper(p.sex)}</td>
+                              <td><strong>CIVIL STATUS:</strong> {upper(p.civil_status)}</td>
+                            </tr>
+                            <tr>
+                              <td colSpan="2"><strong>DATE OF BIRTH:</strong> {formatDateLongUpper(p.date_of_birth)}</td>
+                              <td colSpan="2"><strong>PLACE OF BIRTH:</strong> {upper(p.place_of_birth)}</td>
+                            </tr>
+                            <tr>
+                              <td><strong>NATIONALITY:</strong> {upper(p.nationality)}</td>
+                              <td><strong>RELIGION:</strong> {upper(p.religion)}</td>
+                              <td colSpan="2"><strong>OCCUPATION:</strong> {upper(p.occupation)}</td>
+                            </tr>
+                            <tr>
+                              <td colSpan="4"><strong>ADDRESS:</strong> {upper(p.address)}</td>
+                            </tr>
+                            <tr>
+                              <td colSpan="4"><strong>EDUCATIONAL ATTAINMENT:</strong> {upper(p.educational_attainment)}</td>
+                            </tr>
+                            <tr>
+                              <td colSpan="4"><strong>PURPOSE OF EXAMINATION:</strong> {upper(p.purpose_of_examination)}</td>
+                            </tr>
+                            <tr>
+                              <td colSpan="4"><strong>DATE OF EXAMINATION:</strong> {formatDateLongUpper(p.date_of_examination)}</td>
+                            </tr>
+                            <tr>
+                              <td colSpan="4"><strong>AGENCY/AFFILIATION:</strong> {upper(p.agency_affiliation)}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="np-section">
+                        <p className="np-section-label text-center">Brief Personal History</p>
+                        <div className="np-personal-history">
+                          {selectedTest.brief_personal_history || ''}
+                        </div>
+                      </div>
+
+                      <div className="np-section np-observations np-avoid-break">
+                        <p className="np-section-label">General Assessment</p>
+                        <p className="np-section-label" style={{ fontWeight: 700 }}>Observations:</p>
+                        <table className="np-table">
+                          <tbody>
+                            <tr><td>APPEARANCE</td><td>{obs.appearance || 'N/A'}</td></tr>
+                            <tr><td>SPEECH</td><td>{obs.speech || 'N/A'}</td></tr>
+                            <tr><td>EYE CONTACT</td><td>{obs.eye_contact || 'N/A'}</td></tr>
+                            <tr><td>MOTOR ACTIVITY</td><td>{obs.motor_activity || 'N/A'}</td></tr>
+                            <tr><td>AFFECT</td><td>{obs.affect || 'N/A'}</td></tr>
+                          </tbody>
+                        </table>
+
+                        <div className="np-footer-muted">
+                          This document must not be used for any legal proceedings.<br />
+                          This report is not valid without the official dry seal.
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
-              </div>
-            )}
-            
-            {/* Clinical Assessment */}
-            <div className="card mb-4">
-              <div className="card-header bg-light">
-                <h6 className="mb-0">Clinical Assessment</h6>
-              </div>
-              <div className="card-body">
-                <div className="row">
-                  <div className="col-md-6 mb-3">
-                    <h6 className="text-primary">Psychological/Psychiatric History</h6>
-                    <div className="border rounded p-3">
-                      {selectedTest.psychological_history || "No history provided."}
+
+                    {/* PAGE 2 */}
+                    <div className="np-page">
+                      <div className="np-header">
+                        <img className="np-logo" src={msGorospeLogo} alt="MS Gorospe logo" />
+                        <div className="np-header-center">
+                          <p className="np-center-title">MS GOROSPE</p>
+                          <p className="np-center-subtitle">Psychological Assessment Center</p>
+                          <p className="np-center-subtitle">"Your Partner in Building Your Human Capital"</p>
+                          <p className="np-center-small">2nd Floor Bantay Arcade, Barangay VI, Roxas Dike, Bantay, Ilocos Sur</p>
+                          <p className="np-center-small">Contact No: (077-674-0984) Email: msgorospepac@gmail.com</p>
+                        </div>
+                        <div className="np-confidential">STRICTLY<br />CONFIDENTIAL</div>
+                      </div>
+
+                      <hr className="np-hr" />
+
+                      <div className="np-section">
+                        <p className="np-section-label">Mental Status Examination:</p>
+                        <table className="np-table np-mse-table">
+                          <tbody>
+                            <tr><td>ORIENTATION</td><td>{mseOrientation}</td></tr>
+                            <tr><td>REGISTRATION</td><td>{mseRegistration}</td></tr>
+                            <tr><td>ATTENTION AND CALCULATION</td><td>{mseAttention}</td></tr>
+                            <tr><td>RECALL</td><td>{mseRecall}</td></tr>
+                            <tr><td>LANGUAGE</td><td>{mseLanguage}</td></tr>
+                            <tr><td>COPYING</td><td>{mseCopying}</td></tr>
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="np-lines">
+                        <div className="np-line">
+                          <strong>Psychological/Psychiatric History:</strong> {selectedTest.psychological_history || 'None; No history of psychiatric medication'}
+                        </div>
+                        <div className="np-line">
+                          <strong>Medical History</strong><br />
+                          <span style={{ paddingLeft: '18px', display: 'inline-block' }}>
+                            <strong>Personal:</strong> {formatMedicalHistoryPersonal(selectedTest.medical_history)}
+                          </span>
+                        </div>
+                        <div className="np-line">
+                          <strong>Psychological Symptoms:</strong> {selectedTest.psychological_symptoms || 'None'}
+                        </div>
+                        <div className="np-line">
+                          <strong>Risk Assessment:</strong> {selectedTest.risk_assessment || 'None'}
+                        </div>
+                        <div className="np-line">
+                          <strong>Substance Dependency/ Addiction Problem:</strong> {selectedTest.substance_dependency || 'None'}
+                        </div>
+                        <div className="np-line">
+                          <strong>Lifetime History of Stressful Events:</strong> {selectedTest.stressful_events || 'None'}
+                        </div>
+                        <div className="np-line">
+                          <strong>Insight:</strong> {selectedTest.insight || 'N/A'}
+                        </div>
+                        <div className="np-line">
+                          <strong>Judgment:</strong> {selectedTest.judgment || 'N/A'}
+                        </div>
+                      </div>
+
+                      <div className="np-remarks">
+                        <p className="np-section-label">Remarks: <span className="np-underline">{selectedTest.remarks || 'The psychological test result is only suggestive of central behavioral tendencies and should still be correlated with clinical findings. Further, there are no signs and symptoms of psychopathology during the time of evaluation.'}</span></p>
+                      </div>
+
+                      <div className="np-signature">
+                        <p className="np-section-label">Noted by:</p>
+                        <div className="np-signature-line"></div>
+                      </div>
+
+                      <div className="np-footer">
+                        <em>*To check the veracity of this report, you may contact us at<br />
+                        0927 545 0235 or email us at msgorospepac@gmail.com</em>
+                      </div>
+
+                      <div className="np-footer-muted">
+                        This document must not be used for any legal proceedings.<br />
+                        This report is not valid without the official dry seal.
+                      </div>
                     </div>
-                  </div>
-                  <div className="col-md-6 mb-3">
-                    <h6 className="text-primary">Medical History</h6>
-                    <div className="border rounded p-3">
-                      {selectedTest.medical_history ? (
-                        <ul className="list-unstyled mb-0">
-                          {Object.entries(selectedTest.medical_history).map(([condition, present]) => {
-                            const label = condition
-                              .split('_')
-                              .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-                              .join(' ');
-                            return present === 'yes' ? (
-                              <li key={condition}>
-                                <span className="badge bg-info text-dark me-2">✓</span> {label}
-                              </li>
-                            ) : null;
-                          })}
-                          {Object.values(selectedTest.medical_history).every(val => val === 'no') && "None reported."}
-                        </ul>
-                      ) : "No medical history provided."}
-                    </div>
-                  </div>
-                </div>
-                
-                <div className="row">
-                  <div className="col-md-6 mb-3">
-                    <h6 className="text-primary">Psychological Symptoms</h6>
-                    <div className="border rounded p-3">
-                      {selectedTest.psychological_symptoms || "No symptoms reported."}
-                    </div>
-                  </div>
-                  <div className="col-md-6 mb-3">
-                    <h6 className="text-primary">Risk Assessment</h6>
-                    <div className="border rounded p-3">
-                      {selectedTest.risk_assessment || "No risk assessment provided."}
-                    </div>
-                  </div>
-                </div>
-                
-                <div className="row">
-                  <div className="col-md-6 mb-3">
-                    <h6 className="text-primary">Substance Dependency</h6>
-                    <div className="border rounded p-3">
-                      {selectedTest.substance_dependency || "No substance dependency reported."}
-                    </div>
-                  </div>
-                  <div className="col-md-6 mb-3">
-                    <h6 className="text-primary">Stressful Events</h6>
-                    <div className="border rounded p-3">
-                      {selectedTest.stressful_events || "No stressful events reported."}
-                    </div>
-                  </div>
-                </div>
-                
-                <div className="row">
-                  <div className="col-md-6 mb-3">
-                    <h6 className="text-primary">Insight</h6>
-                    <div className="border rounded p-3">
-                      <span className={`badge ${
-                        selectedTest.insight === 'Good' ? 'bg-success' : 
-                        selectedTest.insight === 'Fair' ? 'bg-warning' : 
-                        'bg-danger'
-                      }`}>
-                        {selectedTest.insight || "Not assessed"}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="col-md-6 mb-3">
-                    <h6 className="text-primary">Judgment</h6>
-                    <div className="border rounded p-3">
-                      <span className={`badge ${
-                        selectedTest.judgment === 'Good' ? 'bg-success' : 
-                        selectedTest.judgment === 'Fair' ? 'bg-warning' : 
-                        'bg-danger'
-                      }`}>
-                        {selectedTest.judgment || "Not assessed"}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-            
-            {/* Professional Remarks */}
-            <div className="card mb-4">
-              <div className="card-header bg-light">
-                <h6 className="mb-0">Professional Remarks</h6>
-              </div>
-              <div className="card-body">
-                <div className="border rounded p-3 mb-3">
-                  {selectedTest.remarks || "No remarks provided yet."}
-                </div>
-                
-                {(userRole === 'psychologist' || userRole === 'psychologist' || userRole === 'admin') && (
-                  <div>
-                    <textarea 
-                      className="form-control mb-2"
-                      rows="4"
-                      placeholder="Add or update professional remarks..."
-                      defaultValue={selectedTest.remarks}
-                      id="remarksInput"
-                    ></textarea>
-                    <button 
-                      className="btn btn-primary"
-                      onClick={() => {
-                        const newRemarks = document.getElementById('remarksInput').value;
-                        handleUpdateRemarks(selectedTest.id, newRemarks);
-                      }}
-                    >
-                      Update Remarks
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-            
-            {/* Test Information */}
-            <div className="card">
-              <div className="card-header bg-light">
-                <h6 className="mb-0">Test Information</h6>
-              </div>
-              <div className="card-body">
-                <div className="row">
-                  <div className="col-md-6">
-                    <p><strong>Date Created:</strong> {new Date(selectedTest.created_at).toLocaleString()}</p>
-                    <p><strong>Last Updated:</strong> {new Date(selectedTest.updated_at).toLocaleString()}</p>
-                  </div>
-                  <div className="col-md-6">
-                    <p><strong>Psychologist:</strong> {selectedTest.psychologist_name}</p>
-                  </div>
-                </div>
-              </div>
+                  </>
+                );
+              })()}
             </div>
           </div>
         </div>

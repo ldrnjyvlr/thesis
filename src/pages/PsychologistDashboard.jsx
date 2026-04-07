@@ -168,11 +168,11 @@ const PsychologistDashboard = ({ user }) => {
       </div>
       
 
-      {/* Modern CSS for enhanced dashboard */}
+      {/* Modern CSS for enhanced dashboard - primary color: #bd7880 */}
       <style jsx>{`
         /* Dashboard Title */
         .modern-dashboard-title {
-          color: #2d3748;
+          color: #bd7880;
           font-weight: 700;
           font-size: 2rem;
         }
@@ -208,7 +208,7 @@ const PsychologistDashboard = ({ user }) => {
           transform: translateY(-6px);
         }
         
-        /* Card header gradients */
+        /* Card header gradients - #bd7880 palette */
         .card-header-gradient {
           position: absolute;
           top: 0;
@@ -219,22 +219,22 @@ const PsychologistDashboard = ({ user }) => {
         }
         
         .total-clients-card .card-header-gradient {
-          background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+          background: linear-gradient(90deg, #d49a9f 0%, #bd7880 100%);
         }
         
         .ongoing-clients-card .card-header-gradient {
-          background: linear-gradient(90deg, #43e97b 0%, #38f9d7 100%);
+          background: linear-gradient(90deg, #c98a90 0%, #bd7880 100%);
         }
         
         .terminated-clients-card .card-header-gradient {
-          background: linear-gradient(90deg, #f093fb 0%, #f5576c 100%);
+          background: linear-gradient(90deg, #bd7880 0%, #a86b71 100%);
         }
         
         .referred-clients-card .card-header-gradient {
-          background: linear-gradient(90deg, #fa709a 0%, #fee140 100%);
+          background: linear-gradient(90deg, #d49a9f 0%, #c98a90 100%);
         }
         
-        /* Modern icons */
+        /* Modern icons - #bd7880 */
         .modern-icon {
           width: 3.5rem;
           height: 3.5rem;
@@ -243,32 +243,32 @@ const PsychologistDashboard = ({ user }) => {
           align-items: center;
           justify-content: center;
           font-size: 1.25rem;
-          box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+          box-shadow: 0 4px 15px rgba(189, 120, 128, 0.35);
         }
         
         .total-clients-card .modern-icon {
-          background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+          background: linear-gradient(135deg, #d49a9f 0%, #bd7880 100%);
         }
         
         .ongoing-clients-card .modern-icon {
-          background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);
+          background: linear-gradient(135deg, #c98a90 0%, #bd7880 100%);
         }
         
         .terminated-clients-card .modern-icon {
-          background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+          background: linear-gradient(135deg, #bd7880 0%, #a86b71 100%);
         }
         
         .referred-clients-card .modern-icon {
-          background: linear-gradient(135deg, #fa709a 0%, #fee140 100%);
+          background: linear-gradient(135deg, #d49a9f 0%, #c98a90 100%);
         }
         
-        /* Modern typography */
+        /* Modern typography - #bd7880 gradient text */
         .modern-count {
           font-size: 2.5rem;
           font-weight: 800;
           color: #2d3748;
           margin: 0;
-          background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+          background: linear-gradient(135deg, #c98a90 0%, #bd7880 100%);
           -webkit-background-clip: text;
           -webkit-text-fill-color: transparent;
           background-clip: text;

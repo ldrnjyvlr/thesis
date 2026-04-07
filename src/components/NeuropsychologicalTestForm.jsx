@@ -4,10 +4,25 @@ import { supabase } from '../lib/supabaseClient';
 import { FaSave } from 'react-icons/fa';
 import { useNotification } from '../contexts/NotificationContext';
 import { logAuditEvent, AUDIT_ACTIONS, RESOURCE_TYPES } from '../utils/auditLogger';
+import { sendTestResultEmail } from '../utils/sendTestResultEmail';
+import {
+  getCompositeWorkplaceRating,
+  getWorkplaceSkillInterpretation
+} from '../utils/interpretationUtils';
 
-const NeuropsychologicalTestForm = ({ patientInfo, userRole, userId, onSuccess }) => {
+const NeuropsychologicalTestForm = ({ patientInfo, userRole, userId, onSuccess, testData, testId }) => {
   const { showSuccess, showError } = useNotification();
   const [loading, setLoading] = useState(false);
+  const [observationOptions, setObservationOptions] = useState({
+    appearance: [],
+    speech: [],
+    eye_contact: [],
+    motor_activity: [],
+    affect: []
+  });
+  const [observationOptionsLoading, setObservationOptionsLoading] = useState(true);
+  const [observationOptionsError, setObservationOptionsError] = useState(null);
+  const [bpiInterpretations, setBpiInterpretations] = useState({});
   const [formData, setFormData] = useState({
     // Added observations object similar to neuropsychiatric test
     observations: {
@@ -76,6 +91,158 @@ const NeuropsychologicalTestForm = ({ patientInfo, userRole, userId, onSuccess }
     remarks: ''
   });
 
+  // Load observation options from the database (shared table with neuropsychiatric test)
+  useEffect(() => {
+    const fetchObservationOptions = async () => {
+      try {
+        setObservationOptionsLoading(true);
+        setObservationOptionsError(null);
+
+        const { data, error } = await supabase
+          .from('neuropsychiatric_observation_options')
+          .select('domain, label, sort_order, is_active')
+          .eq('is_active', true)
+          .order('domain', { ascending: true })
+          .order('sort_order', { ascending: true });
+
+        if (error) {
+          throw error;
+        }
+
+        const grouped = data.reduce(
+          (acc, option) => {
+            const domain = option.domain;
+            if (!acc[domain]) {
+              acc[domain] = [];
+            }
+            acc[domain].push(option.label);
+            return acc;
+          },
+          {
+            appearance: [],
+            speech: [],
+            eye_contact: [],
+            motor_activity: [],
+            affect: []
+          }
+        );
+
+        setObservationOptions(grouped);
+      } catch (err) {
+        console.error('Error loading observation options (neuropsychological):', err);
+        setObservationOptionsError('Failed to load observation options from the database.');
+      } finally {
+        setObservationOptionsLoading(false);
+      }
+    };
+
+    fetchObservationOptions();
+  }, []);
+
+  // Load BPI interpretations from the database so interpretations are fully DB-driven
+  useEffect(() => {
+    const fetchBpiInterpretations = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('interpretation_templates')
+          .select('category, score_range, interpretation')
+          .eq('test_type', 'BPI');
+
+        if (error) {
+          throw error;
+        }
+
+        if (!data || data.length === 0) {
+          setBpiInterpretations({});
+          return;
+        }
+
+        const grouped = data.reduce((acc, row) => {
+          const { category, score_range, interpretation } = row;
+          if (!acc[category]) {
+            acc[category] = {};
+          }
+          acc[category][score_range] = interpretation;
+          return acc;
+        }, {});
+
+        setBpiInterpretations(grouped);
+      } catch (err) {
+        console.error('Error loading BPI interpretations from DB (neuropsychological):', err);
+        setBpiInterpretations({});
+      }
+    };
+
+    fetchBpiInterpretations();
+  }, []);
+
+  // Populate form data when in edit mode
+  useEffect(() => {
+    if (testData) {
+      setFormData({
+        observations: {
+          appearance: 'Neat',
+          speech: 'Normal',
+          eye_contact: 'Normal',
+          motor_activity: 'Normal',
+          affect: 'Full',
+          ...(testData.observations || {})
+        },
+        mental_status_exam: testData.mental_status_exam || {
+          orientation_score: '',
+          orientation_total: '10',
+          registration_score: '',
+          registration_total: '3',
+          attention_calculation_score: '',
+          attention_calculation_total: '1',
+          recall_score: '',
+          recall_total: '3',
+          language_score: '',
+          language_total: '1',
+          copying_score: '',
+          copying_total: '1',
+          orientation_description: 'The client answered questions about time and place.',
+          registration_description: 'The client repeated words correctly.',
+          attention_calculation_description: 'The client was able to focus during the examination and perform calculations.',
+          recall_description: 'The client recalled words mentioned by the examiner.',
+          language_description: 'The client has good verbal and written communication skills.',
+          copying_description: 'The client was able to copy the image presented.'
+        },
+        bpi_results: testData.bpi_results || {
+          hypochondriasis: 'low',
+          depression: 'high',
+          denial: 'high',
+          interpersonal_problems: 'low',
+          alienation: 'high',
+          persecutory_ideas: 'low',
+          anxiety: 'high',
+          thinking_disorder: 'high',
+          impulse_expression: 'high',
+          social_introversion: 'high',
+          self_depreciation: 'low',
+          deviation: 'high'
+        },
+        wss_results: testData.wss_results || {
+          communication: 'Average',
+          adapting_to_change: 'Average',
+          problem_solving: 'Average',
+          work_ethics: 'Average',
+          technological_literacy: 'Average',
+          teamwork: 'Average',
+          summary_type: 'Average',
+          summary: ''
+        },
+        cfit_results: testData.cfit_results || {
+          raw_score: '',
+          iq_equivalent: '',
+          percentile: '',
+          interpretation: ''
+        },
+        remarks: testData.remarks || ''
+      });
+    }
+  }, [testData]);
+
   // CFIT conversion table
   const cfitConversionTable = {
     7: { percentile: 1, iq: 55 },
@@ -124,16 +291,16 @@ const NeuropsychologicalTestForm = ({ patientInfo, userRole, userId, onSuccess }
 
   // Utility functions for personalization
   const getPronouns = (gender) => {
-    if (!gender) return { subject: 'they', object: 'them', possessive: 'their' };
+    if (!gender) return { subject: 'they', object: 'them', possessive: 'their', reflexive: 'themselves' };
     
     const normalizedGender = gender.toLowerCase();
     if (normalizedGender === 'male' || normalizedGender === 'boy') {
-      return { subject: 'he', object: 'him', possessive: 'his' };
+      return { subject: 'he', object: 'him', possessive: 'his', reflexive: 'himself' };
     } else if (normalizedGender === 'female' || normalizedGender === 'girl') {
-      return { subject: 'she', object: 'her', possessive: 'her' };
+      return { subject: 'she', object: 'her', possessive: 'her', reflexive: 'herself' };
     }
     
-    return { subject: 'they', object: 'them', possessive: 'their' };
+    return { subject: 'they', object: 'them', possessive: 'their', reflexive: 'themselves' };
   };
   
   const getLastName = (fullName) => {
@@ -148,6 +315,76 @@ const NeuropsychologicalTestForm = ({ patientInfo, userRole, userId, onSuccess }
     // If not in that format, try to get last word
     const nameParts = fullName.split(' ');
     return nameParts[nameParts.length - 1].trim();
+  };
+
+  // Helper to build CFIT interpretation text from DB template
+  const buildCFITInterpretationFromTemplate = (template, lastName, pronouns) => {
+    if (!template) return '';
+    
+    let text = template;
+    const replacements = {
+      '{{LastName}}': lastName,
+      '{{lastName}}': lastName,
+      '{{subjectPronoun}}': pronouns.subject,
+      '{{objectPronoun}}': pronouns.object,
+      '{{possessivePronoun}}': pronouns.possessive,
+      '{{reflexivePronoun}}': pronouns.reflexive
+    };
+    
+    Object.entries(replacements).forEach(([key, value]) => {
+      if (!value) return;
+      text = text.split(key).join(value);
+    });
+    
+    return text;
+  };
+
+  // Determine IQ classification band for CFIT (shared with psychological test)
+  const getCFITClassification = (iqEquivalent) => {
+    if (!iqEquivalent || Number.isNaN(Number(iqEquivalent))) return null;
+    const iq = Number(iqEquivalent);
+
+    if (iq >= 130) return 'Very Superior';
+    if (iq >= 121) return 'Superior';
+    if (iq >= 111) return 'Above Average';
+    if (iq >= 104) return 'High Average';
+    if (iq >= 96)  return 'Average';
+    if (iq >= 89)  return 'Low Average';
+    if (iq >= 79)  return 'Below Average';
+    if (iq >= 72)  return 'Low';
+    if (iq >= 1)   return 'Very Low';
+    return null;
+  };
+
+  // Fetch CFIT interpretation template from database based on IQ band
+  const fetchCFITInterpretationFromDB = async (iqEquivalent) => {
+    try {
+      const classification = getCFITClassification(iqEquivalent);
+      if (!classification || !patientInfo) return '';
+
+      const { data, error } = await supabase
+        .from('cfit_interpretations')
+        .select('template')
+        .eq('classification', classification)
+        .single();
+
+      if (error) {
+        console.error('Error fetching CFIT interpretation from DB (neuropsychological):', error);
+        return '';
+      }
+
+      const lastName = getLastName(patientInfo.name);
+      const pronouns = getPronouns(patientInfo.sex);
+
+      return buildCFITInterpretationFromTemplate(
+        data?.template || '',
+        lastName,
+        pronouns
+      );
+    } catch (error) {
+      console.error('Unexpected error fetching CFIT interpretation from DB (neuropsychological):', error);
+      return '';
+    }
   };
 
   const handleInputChange = (section, field, value) => {
@@ -179,7 +416,7 @@ const NeuropsychologicalTestForm = ({ patientInfo, userRole, userId, onSuccess }
       return;
     }
 
-    // Handle WSS summary type dropdown
+    // Handle WSS summary type dropdown (manual override allowed)
     if (section === 'wss_results' && field === 'summary_type') {
       setFormData({
         ...formData,
@@ -188,7 +425,7 @@ const NeuropsychologicalTestForm = ({ patientInfo, userRole, userId, onSuccess }
           summary_type: value
         }
       });
-      // Generate summary based on selected type
+      // Regenerate summary from database based on the chosen rating
       generateWorkplaceSkillsSummary(value);
       return;
     }
@@ -210,7 +447,7 @@ const NeuropsychologicalTestForm = ({ patientInfo, userRole, userId, onSuccess }
   };
 
   // Calculate CFIT IQ Equivalent and percentile based on raw score - AUTO CALCULATION
-  const calculateCFIT = (rawScore) => {
+  const calculateCFIT = async (rawScore) => {
     const score = parseInt(rawScore);
     if (!score || !patientInfo) {
       setFormData(prev => ({
@@ -240,22 +477,24 @@ const NeuropsychologicalTestForm = ({ patientInfo, userRole, userId, onSuccess }
       } else {
         return; // Should not happen
       }
-      
-      // Update form data
+
+      // Get DB-driven interpretation (fallback to empty string on error)
+      const dbInterpretation = await fetchCFITInterpretationFromDB(iqEquivalent);
+
       setFormData(prev => ({
         ...prev,
         cfit_results: {
           ...prev.cfit_results,
           iq_equivalent: iqEquivalent.toString(),
           percentile: percentile.toString(),
-          interpretation: generateCFITInterpretation(iqEquivalent)
+          interpretation: dbInterpretation || ""
         }
       }));
       return;
     }
     
-    // Generate personalized interpretation
-    const interpretation = generateCFITInterpretation(conversionData.iq);
+    // Generate DB-driven interpretation
+    const interpretation = await fetchCFITInterpretationFromDB(conversionData.iq);
     
     // Update form data
     setFormData(prev => ({
@@ -264,117 +503,60 @@ const NeuropsychologicalTestForm = ({ patientInfo, userRole, userId, onSuccess }
         ...prev.cfit_results,
         iq_equivalent: conversionData.iq.toString(),
         percentile: conversionData.percentile.toString(),
-        interpretation: interpretation
+        interpretation: interpretation || ""
       }
     }));
   };
 
-  const generateCFITInterpretation = (iqEquivalent) => {
-    const pronouns = getPronouns(patientInfo.sex);
-    const lastName = getLastName(patientInfo.name);
-    
-    let interpretation = "";
-    if (iqEquivalent >= 130) {
-      interpretation = `${lastName} obtained a "Superior" score on the Culture Fair Intelligence Test which indicates an exceptional ability to perceive relationships in shapes and in figures. This only signifies mental efficiency to acquire and use knowledge for solving problems and adapting to the world. ${lastName} is fully equipped with the ability to think abstractly and the capacity to effortlessly create solutions to daily problems.`;
-    } else if (iqEquivalent >= 120) {
-      interpretation = `${lastName} obtained a "Superior" score on the Culture Fair Intelligence Test which indicates an exceptional ability to perceive relationships in shapes and in figures. This only signifies mental efficiency to acquire and use knowledge for solving problems and adapting to the world. ${lastName} is fully equipped with the ability to think abstractly and the capacity to effortlessly create solutions to daily problems.`;
-    } else if (iqEquivalent >= 110) {
-      interpretation = `${lastName} obtained a "High Average" score in the Culture Fair Intelligence Test which indicates a more than satisfactory ability to perceive relationships in shapes and in figures. This revealed ability with different perceptual tasks that measure composite non-verbal intelligence. ${lastName} can learn new things without difficulty and apply appropriate knowledge as the situation requires.`;
-    } else if (iqEquivalent >= 90) {
-      interpretation = `${lastName} obtained an "Average" score in the Culture Fair Intelligence Test which indicates a satisfactory ability to perceive relationships in shapes and in figures. This signifies adequate equipment with the necessary aptitude to execute job related tasks that involve cognitive ability as well as perceiving relationships in shapes and figures.`;
-    } else if (iqEquivalent >= 80) {
-      interpretation = `${lastName} obtained a "Low Average" score in the Culture Fair Intelligence Test which indicates a slight ineptness in perceiving relationships in shapes and in figures. ${lastName} may need a considerable time and effort to apply knowledge and to learn new things.`;
-    } else {
-      interpretation = `${lastName} obtained a "Below Average" score in the Culture Fair Intelligence Test which indicates ineptness in perceiving relationships between shapes and figures. ${lastName} may need a considerable time and effort to apply knowledge and to learn new things.`;
+  // Generate workplace skills summary using database-driven templates.
+  // If forcedDisplayType is provided, use that display label; otherwise compute from skills.
+  const generateWorkplaceSkillsSummary = async (forcedDisplayType = null) => {
+    try {
+      let displayType = forcedDisplayType;
+
+      if (!displayType) {
+        const composite = getCompositeWorkplaceRating(formData.wss_results);
+        displayType =
+          composite === 'above_average'
+            ? 'Above Average'
+            : composite === 'below_average'
+              ? 'Below Average'
+              : 'Average';
+      }
+
+      const ratingToken =
+        displayType === 'Above Average'
+          ? 'above_average'
+          : displayType === 'Below Average'
+            ? 'below_average'
+            : 'average';
+
+      const summary = await getWorkplaceSkillInterpretation('summary', ratingToken);
+
+      setFormData(prev => ({
+        ...prev,
+        wss_results: {
+          ...prev.wss_results,
+          summary_type: displayType,
+          summary: summary || prev.wss_results.summary
+        }
+      }));
+
+      return summary;
+    } catch (error) {
+      console.error('Error generating workplace skills summary from DB (neuropsychological):', error);
+      return '';
     }
-    
-    return interpretation;
   };
 
-  // Generate workplace skills summary based on dropdown selection
-  const generateWorkplaceSkillsSummary = (summaryType = null) => {
-    const selectedType = summaryType || formData.wss_results.summary_type;
-    
-    // Generate personalized summary based on selected type
-    let summary = "";
-    if (patientInfo) {
-      const lastName = getLastName(patientInfo.name);
-      const pronouns = getPronouns(patientInfo.sex);
-      
-      if (selectedType === "Above Average") {
-        summary = `${lastName} obtained a composite rating of "Above Average." This signifies that ${lastName} has competence and the necessary abilities and skills needed in the different areas of workplace success across industries and job levels.`;
-      } else if (selectedType === "Below Average") {
-        summary = `${lastName} obtained a composite rating of "Below Average". This signifies that ${lastName} has significant limitations in the different areas of workplace success across industries and job levels.`;
-      } else {
-        summary = `${lastName} obtained a composite rating of "Average." This signifies that though ${lastName} has the necessary abilities and skills needed in the different areas of workplace success across industries and job levels, further improvement and development is needed.`;
-      }
-    }
-    
-    // Update the formData with the new summary
-    setFormData(prev => ({
-      ...prev,
-      wss_results: {
-        ...prev.wss_results,
-        summary_type: selectedType,
-        summary: summary
-      }
-    }));
-  };
-
-  // Get BPI interpretations based on scale and score
+  // Get BPI interpretations based on scale and score (database-driven)
   const getBPIInterpretation = (scale, score) => {
-    const interpretations = {
-      hypochondriasis: {
-        low: 'has no bodily concern',
-        high: 'tends to have complaints regarding peculiar pains'
-      },
-      depression: {
-        low: 'usual feelings of confidence, cheerfulness and persistence, even when experiencing disappointment',
-        high: 'is inclined to be down-hearted and show extreme despondency'
-      },
-      denial: {
-        low: 'accepts feelings as part of themselves',
-        high: 'may lack insight into their feelings and the causes of their own behavior'
-      },
-      interpersonal_problems: {
-        low: 'experiences less than average irritation from noise, changes in routine, disappointment, and mistakes of others',
-        high: 'tends to show extreme annoyance by life\'s inconvenience, frustrations, or disappointments'
-      },
-      alienation: {
-        low: 'ordinarily displays socially acceptable ethical attitudes and is socially responsible',
-        high: 'tends to express attitudes markedly different from common social codes'
-      },
-      persecutory_ideas: {
-        low: 'trusts others and does not feel threatened',
-        high: 'tends to have difficulty trusting others'
-      },
-      anxiety: {
-        low: 'remains calm and unruffled even when confronted by unexpected occurrences',
-        high: 'tends to be easily scared. Little things, even idea, can cause a frenzy of anxiety'
-      },
-      thinking_disorder: {
-        low: 'can generally concentrate and maintain sensible conversations',
-        high: 'tends to be confused, distractible and disorganized'
-      },
-      impulse_expression: {
-        low: 'generally has the patience to cope with lengthy and tedious tasks',
-        high: 'tends to be prone to undertake risky and reckless actions'
-      },
-      social_introversion: {
-        low: 'seeks others out and likes to talk to many people',
-        high: 'tends to be uncomfortable when around others'
-      },
-      self_depreciation: {
-        low: 'believes in their own ability to accomplish things',
-        high: 'generally expresses a low opinion of themselves and refuses to take credit for any accomplishment'
-      },
-      deviation: {
-        low: 'generally shows behavior patterns similar to those of a majority of people',
-        high: 'shows behavior patterns very different from most people'
-      }
-    };
+    if (!scale || !score) return '';
 
-    return interpretations[scale] ? interpretations[scale][score] : '';
+    const scaleInterpretations = bpiInterpretations[scale];
+    if (!scaleInterpretations) return '';
+
+    return scaleInterpretations[score] || '';
   };
 
   const handleSubmit = async (e) => {
@@ -383,41 +565,112 @@ const NeuropsychologicalTestForm = ({ patientInfo, userRole, userId, onSuccess }
     try {
       setLoading(true);
       
-      const { data, error } = await supabase
-        .from('neuropsychological_tests')
-        .insert([
-          {
-            patient_id: patientInfo.id,
-            observations: formData.observations,
-            mental_status_exam: formData.mental_status_exam,
-            cfit_results: formData.cfit_results,
-            bpi_results: formData.bpi_results,
-            wss_results: formData.wss_results,
-            remarks: formData.remarks,
-            psychometrician_id: userId
+      // Ensure WSS summary is generated from DB before saving
+      if (formData.wss_results && !formData.wss_results.summary) {
+        await generateWorkplaceSkillsSummary();
+      }
+      
+      // Prepare the test data based on the user's role
+      const submitData = {
+        observations: formData.observations,
+        mental_status_exam: formData.mental_status_exam,
+        cfit_results: formData.cfit_results,
+        bpi_results: formData.bpi_results,
+        wss_results: formData.wss_results,
+        remarks: formData.remarks
+      };
+
+      // Only set patient_id for new records
+      if (!testId) {
+        submitData.patient_id = patientInfo.id;
+      }
+
+      // Assign the appropriate field based on user role
+      if (userRole === 'psychometrician') {
+        submitData.psychometrician_id = userId;
+      } else if (userRole === 'psychologist') {
+        submitData.psychologist_id = userId;
+      }
+
+      let result;
+      let savedTestId = testId;
+      const patientId = patientInfo.id;
+      
+      if (testId) {
+        // Update existing record
+        const { data, error } = await supabase
+          .from('neuropsychological_tests')
+          .update(submitData)
+          .eq('id', testId)
+          .select();
+        
+        if (error) throw error;
+        result = data;
+        
+        // Log audit event for test update
+        await logAuditEvent({
+          actionType: AUDIT_ACTIONS.UPDATE,
+          resourceType: RESOURCE_TYPES.TEST_RESULT,
+          resourceId: testId,
+          description: 'Neuropsychological test record updated',
+          details: {
+            test_id: testId,
+            test_type: 'neuropsychological',
+            patient_id: patientId,
+            patient_name: patientInfo.name,
+            updated_by_user: userId,
+            user_role: userRole
           }
-        ])
-        .select();
+        });
+        
+        showSuccess('Neuropsychological test record updated successfully!');
+      } else {
+        // Create new record
+        const { data, error } = await supabase
+          .from('neuropsychological_tests')
+          .insert([submitData])
+          .select();
+        
+        if (error) throw error;
+        result = data;
+        savedTestId = result[0]?.id;
+        
+        // Log audit event for test creation
+        await logAuditEvent({
+          actionType: AUDIT_ACTIONS.CREATE,
+          resourceType: RESOURCE_TYPES.TEST_RESULT,
+          resourceId: savedTestId,
+          description: 'Neuropsychological test record created',
+          details: {
+            test_id: savedTestId,
+            test_type: 'neuropsychological',
+            patient_id: patientId,
+            patient_name: patientInfo.name,
+            created_by_user: userId,
+            user_role: userRole
+          }
+        });
+        
+        showSuccess('Neuropsychological test record saved successfully!');
+      }
       
-      if (error) throw error;
-      
-      // Log audit event for test creation
-      await logAuditEvent({
-        actionType: AUDIT_ACTIONS.CREATE,
-        resourceType: RESOURCE_TYPES.TEST_RESULT,
-        resourceId: data[0]?.id,
-        description: 'Neuropsychological test record created',
-        details: {
-          test_id: data[0]?.id,
-          test_type: 'neuropsychological',
-          patient_id: patientInfo.id,
-          patient_name: patientInfo.name,
-          created_by_user: userId,
-          user_role: userRole
+      // Send email notification to patient
+      try {
+        const emailResult = await sendTestResultEmail(
+          patientId,
+          'neuropsychological',
+          savedTestId
+        );
+        
+        if (!emailResult.success) {
+          console.warn('Failed to send test result notification email:', emailResult.error);
+          // Don't show error to user as the test was saved successfully
         }
-      });
+      } catch (emailError) {
+        console.error('Error sending test result notification email:', emailError);
+        // Don't show error to user as the test was saved successfully
+      }
       
-      showSuccess('Neuropsychological test record saved successfully!');
       if (onSuccess) onSuccess();
     } catch (error) {
       console.error('Error saving test record:', error);
@@ -427,12 +680,12 @@ const NeuropsychologicalTestForm = ({ patientInfo, userRole, userId, onSuccess }
     }
   };
 
-  // Define appearance options for observations
-  const appearanceOptions = ['Neat', 'Disheveled', 'Inappropriate', 'Bizarre', 'Other'];
-  const speechOptions = ['Normal', 'Tangential', 'Pressured', 'Impoverished', 'Other'];
-  const eyeContactOptions = ['Normal', 'Intense', 'Avoidant', 'Other'];
-  const motorActivityOptions = ['Normal', 'Restless', 'Tics', 'Slowed', 'Other'];
-  const affectOptions = ['Full', 'Constricted', 'Flat', 'Labile', 'Other'];
+  // Fallback options in case database lookup fails or returns empty sets
+  const fallbackAppearanceOptions = ['Neat', 'Disheveled', 'Inappropriate', 'Bizarre', 'Other'];
+  const fallbackSpeechOptions = ['Normal', 'Tangential', 'Pressured', 'Impoverished', 'Other'];
+  const fallbackEyeContactOptions = ['Normal', 'Intense', 'Avoidant', 'Other'];
+  const fallbackMotorActivityOptions = ['Normal', 'Restless', 'Tics', 'Slowed', 'Other'];
+  const fallbackAffectOptions = ['Full', 'Constricted', 'Flat', 'Labile', 'Other'];
 
   return (
     <form onSubmit={handleSubmit}>
@@ -493,12 +746,28 @@ const NeuropsychologicalTestForm = ({ patientInfo, userRole, userId, onSuccess }
                     <select
                       className="form-select"
                       value={formData.observations.appearance}
-                      onChange={(e) => handleInputChange('observations', 'appearance', e.target.value)}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        handleInputChange('observations', 'appearance', value);
+                        if (value !== 'Other' && value !== 'other') {
+                          handleInputChange('observations', 'appearance_custom', '');
+                        }
+                      }}
                     >
-                      {appearanceOptions.map(option => (
+                      {(observationOptions.appearance.length ? observationOptions.appearance : fallbackAppearanceOptions).map(option => (
                         <option key={option} value={option}>{option}</option>
                       ))}
                     </select>
+                    {(formData.observations.appearance === 'Other' || formData.observations.appearance === 'other') && (
+                      <input
+                        type="text"
+                        className="form-control mt-2"
+                        value={formData.observations.appearance_custom || ''}
+                        onChange={(e) => handleInputChange('observations', 'appearance_custom', e.target.value)}
+                        placeholder="Please specify appearance"
+                        required
+                      />
+                    )}
                   </td>
                 </tr>
                 <tr>
@@ -507,12 +776,28 @@ const NeuropsychologicalTestForm = ({ patientInfo, userRole, userId, onSuccess }
                     <select
                       className="form-select"
                       value={formData.observations.speech}
-                      onChange={(e) => handleInputChange('observations', 'speech', e.target.value)}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        handleInputChange('observations', 'speech', value);
+                        if (value !== 'Other' && value !== 'other') {
+                          handleInputChange('observations', 'speech_custom', '');
+                        }
+                      }}
                     >
-                      {speechOptions.map(option => (
+                      {(observationOptions.speech.length ? observationOptions.speech : fallbackSpeechOptions).map(option => (
                         <option key={option} value={option}>{option}</option>
                       ))}
                     </select>
+                    {(formData.observations.speech === 'Other' || formData.observations.speech === 'other') && (
+                      <input
+                        type="text"
+                        className="form-control mt-2"
+                        value={formData.observations.speech_custom || ''}
+                        onChange={(e) => handleInputChange('observations', 'speech_custom', e.target.value)}
+                        placeholder="Please specify speech"
+                        required
+                      />
+                    )}
                   </td>
                 </tr>
                 <tr>
@@ -521,12 +806,28 @@ const NeuropsychologicalTestForm = ({ patientInfo, userRole, userId, onSuccess }
                     <select
                       className="form-select"
                       value={formData.observations.eye_contact}
-                      onChange={(e) => handleInputChange('observations', 'eye_contact', e.target.value)}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        handleInputChange('observations', 'eye_contact', value);
+                        if (value !== 'Other' && value !== 'other') {
+                          handleInputChange('observations', 'eye_contact_custom', '');
+                        }
+                      }}
                     >
-                      {eyeContactOptions.map(option => (
+                      {(observationOptions.eye_contact.length ? observationOptions.eye_contact : fallbackEyeContactOptions).map(option => (
                         <option key={option} value={option}>{option}</option>
                       ))}
                     </select>
+                    {(formData.observations.eye_contact === 'Other' || formData.observations.eye_contact === 'other') && (
+                      <input
+                        type="text"
+                        className="form-control mt-2"
+                        value={formData.observations.eye_contact_custom || ''}
+                        onChange={(e) => handleInputChange('observations', 'eye_contact_custom', e.target.value)}
+                        placeholder="Please specify eye contact"
+                        required
+                      />
+                    )}
                   </td>
                 </tr>
                 <tr>
@@ -535,12 +836,28 @@ const NeuropsychologicalTestForm = ({ patientInfo, userRole, userId, onSuccess }
                     <select
                       className="form-select"
                       value={formData.observations.motor_activity}
-                      onChange={(e) => handleInputChange('observations', 'motor_activity', e.target.value)}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        handleInputChange('observations', 'motor_activity', value);
+                        if (value !== 'Other' && value !== 'other') {
+                          handleInputChange('observations', 'motor_activity_custom', '');
+                        }
+                      }}
                     >
-                      {motorActivityOptions.map(option => (
+                      {(observationOptions.motor_activity.length ? observationOptions.motor_activity : fallbackMotorActivityOptions).map(option => (
                         <option key={option} value={option}>{option}</option>
                       ))}
                     </select>
+                    {(formData.observations.motor_activity === 'Other' || formData.observations.motor_activity === 'other') && (
+                      <input
+                        type="text"
+                        className="form-control mt-2"
+                        value={formData.observations.motor_activity_custom || ''}
+                        onChange={(e) => handleInputChange('observations', 'motor_activity_custom', e.target.value)}
+                        placeholder="Please specify motor activity"
+                        required
+                      />
+                    )}
                   </td>
                 </tr>
                 <tr>
@@ -549,12 +866,28 @@ const NeuropsychologicalTestForm = ({ patientInfo, userRole, userId, onSuccess }
                     <select
                       className="form-select"
                       value={formData.observations.affect}
-                      onChange={(e) => handleInputChange('observations', 'affect', e.target.value)}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        handleInputChange('observations', 'affect', value);
+                        if (value !== 'Other' && value !== 'other') {
+                          handleInputChange('observations', 'affect_custom', '');
+                        }
+                      }}
                     >
-                      {affectOptions.map(option => (
+                      {(observationOptions.affect.length ? observationOptions.affect : fallbackAffectOptions).map(option => (
                         <option key={option} value={option}>{option}</option>
                       ))}
                     </select>
+                    {(formData.observations.affect === 'Other' || formData.observations.affect === 'other') && (
+                      <input
+                        type="text"
+                        className="form-control mt-2"
+                        value={formData.observations.affect_custom || ''}
+                        onChange={(e) => handleInputChange('observations', 'affect_custom', e.target.value)}
+                        placeholder="Please specify affect"
+                        required
+                      />
+                    )}
                   </td>
                 </tr>
               </tbody>
@@ -1068,11 +1401,11 @@ const NeuropsychologicalTestForm = ({ patientInfo, userRole, userId, onSuccess }
           {loading ? (
             <>
               <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
-              Saving...
+              {testId ? 'Updating...' : 'Saving...'}
             </>
           ) : (
             <>
-              <FaSave className="me-2" /> Save Test Results
+              <FaSave className="me-2" /> {testId ? 'Update Test Results' : 'Save Test Results'}
             </>
           )}
         </button>

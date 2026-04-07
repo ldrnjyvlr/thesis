@@ -113,7 +113,7 @@ const ABATherapyReport = ({ sessionData, onClose }) => {
     if (typeof sessionData.progress === 'string') {
       // Handle old string format
       return sessionData.progress || 'No progress recorded';
-    } else if (typeof sessionData.progress === 'object') {
+    } else if (typeof sessionData.progress === 'object' && sessionData.progress !== null) {
       // Handle new object format
       return (
         <div>

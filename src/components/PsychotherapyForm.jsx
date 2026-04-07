@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { FaUpload, FaSave } from 'react-icons/fa';
 import { useNotification } from '../contexts/NotificationContext';
 import { logAuditEvent, AUDIT_ACTIONS, RESOURCE_TYPES } from '../utils/auditLogger';
+import { sendTestResultEmail } from '../utils/sendTestResultEmail';
 
 const PsychotherapyForm = ({ sessionId = null, userRole }) => {
   const navigate = useNavigate();
@@ -237,14 +238,62 @@ const PsychotherapyForm = ({ sessionId = null, userRole }) => {
   const fetchPatients = async (currentPatientId = null) => {
     try {
       setLoadingPatients(true);
+      console.log('Fetching patients for Psychotherapy...');
       
-      // Fetch all patients
+      // First, get all user IDs that are patients
+      const { data: patientUserIds, error: roleError } = await supabase
+        .from('user_roles')
+        .select('user_id')
+        .eq('role', 'patient');
+        
+      if (roleError) {
+        console.error('Error fetching patient user IDs:', roleError);
+        throw roleError;
+      }
+      
+      console.log('Patient user IDs:', patientUserIds);
+      
+      if (!patientUserIds || patientUserIds.length === 0) {
+        console.log('No patients found in user_roles table');
+        console.log('DEBUG: Fetching all personal_info records to see what exists...');
+        
+        // Debug: Show all personal_info records
+        const { data: allPersonalInfo, error: debugError } = await supabase
+          .from('personal_info')
+          .select('id, name, age, sex, user_id')
+          .order('name');
+          
+        console.log('DEBUG: All personal_info records:', allPersonalInfo);
+        
+        // Debug: Show all user_roles records
+        const { data: allRoles, error: rolesError } = await supabase
+          .from('user_roles')
+          .select('user_id, role');
+          
+        console.log('DEBUG: All user_roles records:', allRoles);
+        
+        setPatients([]);
+        setAvailablePatients([]);
+        setLoadingPatients(false);
+        return;
+      }
+      
+      // Extract user IDs
+      const userIds = patientUserIds.map(role => role.user_id);
+      
+      // Now fetch personal_info for those user IDs
       const { data: allPatients, error: patientError } = await supabase
         .from('personal_info')
         .select('*')
+        .in('user_id', userIds)
         .order('name');
         
-      if (patientError) throw patientError;
+      console.log('All patients from personal_info:', allPatients);
+
+      if (patientError) {
+        console.error('Error fetching patient personal info:', patientError);
+        throw patientError;
+      }
       
       setPatients(allPatients || []);
 
@@ -273,6 +322,7 @@ const PsychotherapyForm = ({ sessionId = null, userRole }) => {
         }
       }
 
+      console.log('Available patients for Psychotherapy (not yet tested):', filtered);
       setAvailablePatients(filtered);
     } catch (error) {
       console.error('Error fetching patients:', error);
@@ -448,6 +498,8 @@ const PsychotherapyForm = ({ sessionId = null, userRole }) => {
       
       console.log('Session data to save:', sessionData); // Debug log
       
+      let savedSessionId = sessionId;
+      
       if (sessionId) {
         // Update existing session
         const { data, error } = await supabase
@@ -477,14 +529,16 @@ const PsychotherapyForm = ({ sessionId = null, userRole }) => {
           throw error;
         }
         
+        savedSessionId = data[0]?.id;
+        
         // Log audit event for session creation
         await logAuditEvent({
           actionType: AUDIT_ACTIONS.CREATE,
           resourceType: RESOURCE_TYPES.SESSION,
-          resourceId: data[0]?.id,
+          resourceId: savedSessionId,
           description: 'Psychotherapy session created',
           details: {
-            session_id: data[0]?.id,
+            session_id: savedSessionId,
             session_type: 'psychotherapy',
             patient_id: sessionData.patient_id,
             session_number: sessionData.session_number,
@@ -497,6 +551,23 @@ const PsychotherapyForm = ({ sessionId = null, userRole }) => {
         
         console.log('Created session:', data);
         showSuccess('Session created successfully!');
+      }
+      
+      // Send email notification to patient
+      try {
+        const emailResult = await sendTestResultEmail(
+          sessionData.patient_id,
+          'psychotherapy',
+          savedSessionId
+        );
+        
+        if (!emailResult.success) {
+          console.warn('Failed to send session notification email:', emailResult.error);
+          // Don't show error to user as the session was saved successfully
+        }
+      } catch (emailError) {
+        console.error('Error sending session notification email:', emailError);
+        // Don't show error to user as the session was saved successfully
       }
       
       // Navigate back to the psychotherapy list

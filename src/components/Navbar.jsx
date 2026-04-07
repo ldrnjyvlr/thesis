@@ -15,16 +15,24 @@ const Navbar = ({ user, userRole }) => {
   useEffect(() => {
     if (user && userRole) {
       fetchNotifications();
+      // Psychometricians shouldn't get "pending appointment" bell notifications.
+      // Avoid subscribing to appointment changes for this role.
+      if (userRole === 'psychometrician') return;
+
       // Set up real-time subscription for notifications
       const subscription = supabase
         .channel('appointment_notifications')
-        .on('postgres_changes', {
-          event: '*',
-          schema: 'public',
-          table: 'appointments'
-        }, () => {
-          fetchNotifications();
-        })
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'appointments',
+          },
+          () => {
+            fetchNotifications();
+          }
+        )
         .subscribe();
 
       return () => {
@@ -61,17 +69,10 @@ const Navbar = ({ user, userRole }) => {
           .order('updated_at', { ascending: false })
           .limit(5);
       } else if (userRole === 'psychometrician') {
-        // For psychometricians: show pending appointments assigned to them or unassigned
-        query = supabase
-          .from('appointments')
-          .select(`
-            id, appointment_type, appointment_date, status, queue_number,
-            patient:patient_id(name), created_at
-          `)
-          .eq('status', 'pending')
-          .or(`psychometrician_id.is.null,psychometrician_id.eq.${user.id}`)
-          .order('created_at', { ascending: false })
-          .limit(5);
+        // Explicitly disable pending appointment notifications for psychometricians.
+        setNotifications([]);
+        setNotificationCount(0);
+        return;
       } else if (userRole === 'admin' || userRole === 'psychologist') {
         // For admin/psychologist: show recent pending appointments
         query = supabase
@@ -221,7 +222,7 @@ const Navbar = ({ user, userRole }) => {
         
         <Link className="navbar-brand d-flex align-items-center" to="/">
           <img src={logo} alt="MS GOROSPE Logo" className="me-2" style={{ height: '40px' }} />
-          <span className="font-weight-bold" style={{ color: '#ff6b6b', fontWeight: '700' }}>MS GOROSPE</span>
+          <span className="font-weight-bold" style={{ color: '#bd7880', fontWeight: '700' }}>MS GOROSPE</span>
         </Link>
         
         <div className="d-flex align-items-center">
@@ -232,9 +233,9 @@ const Navbar = ({ user, userRole }) => {
               title="Notifications"
               onClick={toggleNotifications}
             >
-              <FaBell style={{ color: '#ff6b6b' }} />
+              <FaBell style={{ color: '#bd7880' }} />
               {notificationCount > 0 && (
-                <span className="position-absolute top-0 start-100 translate-middle badge rounded-pill" style={{ background: '#ff6b6b', color: 'white' }}>
+                <span className="position-absolute top-0 start-100 translate-middle badge rounded-pill" style={{ background: '#bd7880', color: 'white' }}>
                   {notificationCount}
                   <span className="visually-hidden">unread notifications</span>
                 </span>
@@ -254,8 +255,12 @@ const Navbar = ({ user, userRole }) => {
                 }}
               >
                 <div className="px-3 py-2 border-bottom">
-                  <h6 className="mb-0" style={{ color: '#ff6b6b', fontWeight: '600' }}>
-                    {userRole === 'patient' ? 'Appointment Updates' : 'Pending Appointments'}
+                  <h6 className="mb-0" style={{ color: '#2c3e50', fontWeight: '600' }}>
+                    {userRole === 'patient'
+                      ? 'Appointment Updates'
+                      : userRole === 'psychometrician'
+                        ? 'Notifications'
+                        : 'Pending Appointments'}
                   </h6>
                 </div>
                 
@@ -268,7 +273,7 @@ const Navbar = ({ user, userRole }) => {
                             <strong>{getAppointmentTypeLabel(notification.appointment_type)}</strong>
                           </p>
                           <p className="mb-1 small text-muted">
-                            <FaCalendarAlt className="me-1" style={{ color: '#ff9068' }} />
+                            <FaCalendarAlt className="me-1" style={{ color: '#ffc4a3' }} />
                             {new Date(notification.appointment_date).toLocaleDateString()}
                             {notification.queue_number && ` • Queue #${notification.queue_number}`}
                           </p>
@@ -300,7 +305,7 @@ const Navbar = ({ user, userRole }) => {
                   <Link 
                     to={userRole === 'patient' ? '/my-appointments' : '/appointment-management'} 
                     className="small text-decoration-none"
-                    style={{ color: '#ff6b6b', fontWeight: '600' }}
+                    style={{ color: '#ffc4a3', fontWeight: '600' }}
                     onClick={() => setShowNotifications(false)}
                   >
                     View All Appointments
@@ -317,11 +322,11 @@ const Navbar = ({ user, userRole }) => {
               style={{ 
                 width: '40px', 
                 height: '40px', 
-                background: 'linear-gradient(135deg, #ff6b6b, #ff9068)',
+                background: '#bd7880',
                 color: 'white',
                 cursor: 'pointer',
                 border: '2px solid rgba(255, 255, 255, 0.8)',
-                boxShadow: '0 4px 15px rgba(255, 107, 107, 0.3)'
+                boxShadow: '0 4px 15px rgba(189, 120, 128, 0.3)'
               }}
               onClick={toggleUserMenu}
             >
@@ -338,8 +343,8 @@ const Navbar = ({ user, userRole }) => {
                 }}
               >
                 <div className="px-3 py-2 border-bottom">
-                  <p className="mb-0 fw-bold" style={{ color: '#ff6b6b' }}>{getUserDisplayName()}</p>
-                  <small className="text-muted text-capitalize" style={{ color: '#ff9068' }}>{userRole}</small>
+                  <p className="mb-0 fw-bold" style={{ color: '#2c3e50' }}>{getUserDisplayName()}</p>
+                  <small className="text-muted text-capitalize" style={{ color: '#2c3e50' }}>{userRole}</small>
                 </div>
                 
                 {/* Quick appointment actions for patients */}
@@ -351,7 +356,7 @@ const Navbar = ({ user, userRole }) => {
                       style={{ color: '#444' }}
                       onClick={() => setShowUserMenu(false)}
                     >
-                      <FaCalendarAlt className="me-2" style={{ color: '#ff9068' }} />
+                      <FaCalendarAlt className="me-2" style={{ color: '#ffc4a3' }} />
                       <span>Book Appointment</span>
                     </Link>
                     <Link 
@@ -360,7 +365,7 @@ const Navbar = ({ user, userRole }) => {
                       style={{ color: '#444' }}
                       onClick={() => setShowUserMenu(false)}
                     >
-                      <FaBell className="me-2" style={{ color: '#ff9068' }} />
+                      <FaBell className="me-2" style={{ color: '#ffc4a3' }} />
                       <span>My Appointments</span>
                     </Link>
                   </>
@@ -372,15 +377,15 @@ const Navbar = ({ user, userRole }) => {
                   style={{ color: '#444' }}
                   onClick={() => setShowUserMenu(false)}
                 >
-                  <FaCog className="me-2" style={{ color: '#ff9068' }} />
+                  <FaCog className="me-2" style={{ color: '#ffc4a3' }} />
                   <span>Settings</span>
                 </Link>
                 <button 
                   className="dropdown-item py-2 px-3 d-flex align-items-center"
-                  style={{ color: '#ff6b6b' }}
+                  style={{ color: '#ffc4a3' }}
                   onClick={handleSignOut}
                 >
-                  <FaSignOutAlt className="me-2" style={{ color: '#ff6b6b' }} />
+                  <FaSignOutAlt className="me-2" style={{ color: '#ffc4a3' }} />
                   <span>Sign Out</span>
                 </button>
               </div>

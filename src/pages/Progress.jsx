@@ -26,6 +26,7 @@ const Progress = () => {
             name, 
             age, 
             sex,
+            reference_number,
             client_sessions!inner(client_id)
           `)
           .order('name', { ascending: true });
@@ -43,7 +44,11 @@ const Progress = () => {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return patients;
-    return patients.filter(p => (p.name || '').toLowerCase().includes(q) || String(p.id).includes(q));
+    return patients.filter(p => 
+      (p.name || '').toLowerCase().includes(q) || 
+      String(p.id).includes(q) ||
+      (p.reference_number || '').toLowerCase().includes(q)
+    );
   }, [patients, query]);
 
   // Load patient profile
@@ -126,7 +131,7 @@ const Progress = () => {
               <input
                 type="text"
                 className="form-control"
-                placeholder="Search client by name or ID"
+                placeholder="Search client by name, ID, or reference number"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
@@ -134,7 +139,7 @@ const Progress = () => {
             <div className="col-md-4">
               {selectedPatient && (
                 <div className="alert alert-info mb-0">
-                  <strong>Selected:</strong> {selectedPatient.name} (ID: {selectedPatient.id})
+                  <strong>Selected:</strong> {selectedPatient.name} (Reference Number: {selectedPatient.reference_number})
                 </div>
               )}
             </div>
@@ -179,7 +184,7 @@ const Progress = () => {
                     <div className="client-info">
                       <div className="client-name">{formatName(patient.name)}</div>
                       <div className="client-details">
-                        ID: {patient.id} • {patient.age} years old, {patient.sex}
+                        Reference Number: {patient.reference_number || 'N/A'} • {patient.age} years old, {patient.sex}
                       </div>
                     </div>
                   </div>
@@ -348,10 +353,10 @@ const Progress = () => {
         </div>
       )}
 
-      {/* Modern CSS Styles */}
+      {/* Modern CSS Styles - #bd7880 palette */}
       <style jsx>{`
         .modern-dashboard-title {
-          color: #2d3748;
+          color: #bd7880;
           font-weight: 700;
           font-size: 2rem;
         }
@@ -364,8 +369,8 @@ const Progress = () => {
         }
         
         .modern-card-header {
-          background: transparent;
-          border-bottom: 1px solid #e2e8f0;
+          background: linear-gradient(135deg, #f5e8e9 0%, #f0e2e4 100%);
+          border-bottom: 1px solid rgba(189, 120, 128, 0.3);
           border-radius: 1rem 1rem 0 0;
           padding: 1.25rem 1.5rem;
         }
@@ -394,15 +399,15 @@ const Progress = () => {
         }
         
         .client-item:hover {
-          border-color: #667eea;
-          box-shadow: 0 2px 8px rgba(102, 126, 234, 0.15);
+          border-color: #bd7880;
+          box-shadow: 0 2px 8px rgba(189, 120, 128, 0.2);
           transform: translateY(-1px);
         }
         
         .client-item.selected {
-          border-color: #667eea;
-          background: linear-gradient(135deg, #f7fafc 0%, #edf2f7 100%);
-          box-shadow: 0 2px 8px rgba(102, 126, 234, 0.2);
+          border-color: #bd7880;
+          background: linear-gradient(135deg, #f5e8e9 0%, #f0e2e4 100%);
+          box-shadow: 0 2px 8px rgba(189, 120, 128, 0.25);
         }
         
         .client-avatar {
@@ -413,7 +418,7 @@ const Progress = () => {
         .avatar-icon {
           width: 40px;
           height: 40px;
-          background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+          background: linear-gradient(135deg, #d49a9f 0%, #bd7880 100%);
           border-radius: 50%;
           display: flex;
           align-items: center;
@@ -466,34 +471,38 @@ const Progress = () => {
         
         .modal-header {
           padding: 1.5rem;
-          border-bottom: 1px solid #e2e8f0;
+          border-bottom: 1px solid rgba(189, 120, 128, 0.3);
           display: flex;
           align-items: center;
           justify-content: space-between;
-          background: linear-gradient(135deg, #f7fafc 0%, #edf2f7 100%);
+          background: linear-gradient(135deg, #d49a9f 0%, #bd7880 100%);
         }
         
         .modal-title {
           margin: 0;
           font-size: 1.25rem;
           font-weight: 600;
-          color: #2d3748;
+          color: white;
         }
         
-        .btn-close {
+        .modal-title svg {
+          color: white;
+        }
+        
+        .modal-header .btn-close {
           background: none;
           border: none;
           font-size: 1.5rem;
-          color: #718096;
+          color: white;
           cursor: pointer;
           padding: 0.5rem;
           border-radius: 0.5rem;
           transition: all 0.2s;
         }
         
-        .btn-close:hover {
-          background: #e2e8f0;
-          color: #2d3748;
+        .modal-header .btn-close:hover {
+          background: rgba(255, 255, 255, 0.2);
+          color: white;
         }
         
         .modal-body {
@@ -508,14 +517,14 @@ const Progress = () => {
         }
         
         .modern-table-header {
-          background: linear-gradient(135deg, #f7fafc 0%, #edf2f7 100%);
+          background: linear-gradient(135deg, #c98a90 0%, #bd7880 100%);
         }
         
         .modern-th {
           border: none;
           padding: 1rem 1.5rem;
           font-weight: 600;
-          color: #4a5568;
+          color: white;
           font-size: 0.875rem;
           text-transform: uppercase;
           letter-spacing: 0.5px;
@@ -526,7 +535,7 @@ const Progress = () => {
         }
         
         .modern-table-row:hover {
-          background: linear-gradient(135deg, #f7fafc 0%, #edf2f7 100%);
+          background: linear-gradient(135deg, #f5e8e9 0%, #f0e2e4 100%);
         }
         
         .modern-td {
@@ -536,7 +545,7 @@ const Progress = () => {
         }
         
         .session-number-badge {
-          background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+          background: linear-gradient(135deg, #c98a90 0%, #bd7880 100%);
           color: white;
           padding: 0.25rem 0.75rem;
           border-radius: 1rem;
@@ -545,8 +554,8 @@ const Progress = () => {
         }
         
         .date-badge {
-          background: linear-gradient(135deg, #fef5e7 0%, #fed7aa 100%);
-          color: #9c4221;
+          background: linear-gradient(135deg, #f0e2e4 0%, #e8d4d6 100%);
+          color: #6b4d52;
           padding: 0.25rem 0.75rem;
           border-radius: 1rem;
           font-size: 0.8rem;
@@ -554,8 +563,8 @@ const Progress = () => {
         }
         
         .service-badge {
-          background: linear-gradient(135deg, #e6fffa 0%, #b2f5ea 100%);
-          color: #234e52;
+          background: linear-gradient(135deg, #e8d4d6 0%, #d49a9f 100%);
+          color: #5c3d42;
           padding: 0.25rem 0.75rem;
           border-radius: 1rem;
           font-size: 0.8rem;
@@ -570,7 +579,7 @@ const Progress = () => {
         }
         
         .modern-view-btn {
-          background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);
+          background: linear-gradient(135deg, #c98a90 0%, #bd7880 100%);
           color: white;
           border: none;
           border-radius: 0.5rem;
@@ -581,7 +590,7 @@ const Progress = () => {
         
         .modern-view-btn:hover {
           transform: translateY(-1px);
-          box-shadow: 0 4px 15px rgba(67, 233, 123, 0.4);
+          box-shadow: 0 4px 15px rgba(189, 120, 128, 0.45);
           color: white;
         }
         
